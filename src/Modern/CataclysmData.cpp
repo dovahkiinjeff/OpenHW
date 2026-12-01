@@ -348,6 +348,23 @@ extern "C" float hwCataWeaponDamage(unsigned weaponClass,unsigned armorClass){
         return weaponDamage[weaponClass*3+armorClass];
     }catch(const std::exception& e){std::fprintf(stderr,"[Cataclysm weapons] %s\n",e.what());return -1;}
 }
+extern "C" const void *hwCataOriginalExecutableView(size_t *size)
+{
+    if (!size) return nullptr;
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    try
+    {
+        const auto &bytes = executableData();
+        *size = bytes.size();
+        return bytes.data();
+    }
+    catch (const std::exception&)
+    {
+        *size = 0;
+        return nullptr;
+    }
+}
+
 extern "C" const char *hwCataOriginalText(unsigned address){
     std::lock_guard<std::recursive_mutex> lock(mutex);
     try{

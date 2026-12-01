@@ -12,6 +12,8 @@
 #define CATA_FIGHTER_DRIVE_TECH NewAlloys
 #define CATA_MIMIC_TECH CloakGeneratorTech
 #define CATA_AFTERBURNER_TECH AdvanceTacticalSupport
+#define CATA_MICRO_SHIP_TECH Chassis1
+#define CATA_MISSILE_TECH MissileWeapons
 sdword cataCampaignTechSlot(const char *name);
 const char *cataCampaignTechName(TechnologyType tech);
 const char *cataCampaignTechTitle(TechnologyType tech);
@@ -43,6 +45,9 @@ void cataCampaignResearchAllow(const char *name);
 void cataCampaignResearchAcquire(const char *name);
 void cataCampaignApplyUpgrades(GrowSelection *ships);
 sdword cataCampaignShipsInSensorRange(GrowSelection *ships);
+bool32 cataCampaignShipInSensorRange(const Ship *ship);
+void cataCampaignSetMinefieldRevealed(bool32 revealed);
+bool32 cataCampaignMinefieldRevealed(void);
 void cataCampaignSpeech(sdword event,sdword variable);
 sdword cataCampaignSpeechEnded(void);
 void cataCampaignRequestCheckpoint(sdword missionNumber,const char *title);

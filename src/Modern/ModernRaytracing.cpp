@@ -40,6 +40,7 @@ extern "C" int hwglGetClipPlaneEye(float equation[4]);
 #include "ModernRaytracingShader.h"
 #include "ModernRaytracingFeedbackShader.h"
 #include "MaterialMipFeedbackShader.h"
+#include "RaytracingShaderVariants.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -885,8 +886,13 @@ bool createMaterialMipPipeline()
     if (FAILED(result)) { logFailure("material mip root creation", result); return false; }
     D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline = {};
     pipeline.pRootSignature = state.materialMipRoot.Get();
-    pipeline.CS = {g_hwMaterialMipFeedbackShader, sizeof(g_hwMaterialMipFeedbackShader)};
-    result = state.device->CreateComputePipelineState(&pipeline, IID_PPV_ARGS(&state.materialMipPipeline));
+    result = tryShaderModels(state.device.Get(), [&](ShaderModel model) {
+        pipeline.CS = model == ShaderModel::Compatibility
+            ? D3D12_SHADER_BYTECODE{g_hwMaterialMipFeedbackShader, sizeof(g_hwMaterialMipFeedbackShader)}
+            : shaders::MaterialMipFeedback.get(model);
+        return state.device->CreateComputePipelineState(&pipeline,
+            IID_PPV_ARGS(state.materialMipPipeline.ReleaseAndGetAddressOf()));
+    });
     if (FAILED(result)) { logFailure("material mip feedback compute pipeline", result); return false; }
     if (!createBuffer(materialDescriptorCount * sizeof(unsigned int), D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -923,10 +929,6 @@ bool createStateObject(bool feedback = false)
     }
 
     D3D12_DXIL_LIBRARY_DESC library = {};
-    library.DXILLibrary.pShaderBytecode = feedback
-        ? g_hwModernRaytracingFeedbackLibrary : g_hwModernRaytracingLibrary;
-    library.DXILLibrary.BytecodeLength = feedback
-        ? sizeof(g_hwModernRaytracingFeedbackLibrary) : sizeof(g_hwModernRaytracingLibrary);
     library.NumExports = 6;
     library.pExports = exports;
 
@@ -997,8 +999,16 @@ bool createStateObject(bool feedback = false)
     description.pSubobjects = subobjects;
     auto &object = feedback ? state.feedbackStateObject : state.stateObject;
     auto &properties = feedback ? state.feedbackStateObjectProperties : state.stateObjectProperties;
-    HRESULT result = state.device->CreateStateObject(
-        &description, IID_PPV_ARGS(&object));
+    HRESULT result = tryShaderModels(state.device.Get(), [&](ShaderModel model) {
+        if (model == ShaderModel::Compatibility)
+        {
+            library.DXILLibrary = feedback ? D3D12_SHADER_BYTECODE{g_hwModernRaytracingFeedbackLibrary,
+                sizeof(g_hwModernRaytracingFeedbackLibrary)} : D3D12_SHADER_BYTECODE{g_hwModernRaytracingLibrary,
+                sizeof(g_hwModernRaytracingLibrary)};
+        }
+        else library.DXILLibrary = (feedback ? shaders::RaytracingFeedback : shaders::Raytracing).get(model);
+        return state.device->CreateStateObject(&description, IID_PPV_ARGS(object.ReleaseAndGetAddressOf()));
+    });
     if (FAILED(result))
     {
         logFailure("pipeline creation", result);

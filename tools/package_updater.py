@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import marshal
+import re
 import shutil
 import struct
 import sys
@@ -25,10 +26,15 @@ def main():
     from PyInstaller.archive.readers import CArchiveReader
     from PyInstaller.archive.writers import CArchiveWriter
     from PyInstaller.loader.pyimod01_archive import ZlibArchiveReader
-    version = '1.1.15'
     source = args.source.resolve(); args.work.mkdir(parents=True, exist_ok=True)
-    for path in (('tools/openhw_launcher.py' if args.launcher else 'tools/openhw_updater.py'),'tools/UpdaterVersion.h'):
-        if version not in (source/path).read_text(encoding='utf-8'): raise ValueError('Updater version mismatch')
+    component = 'LAUNCHER' if args.launcher else 'UPDATER'
+    header = (source/'tools/UpdaterVersion.h').read_text(encoding='utf-8')
+    version = re.search(rf'^#define OPENHW_{component}_VERSION "([0-9.]+)"$', header, re.MULTILINE)[1]
+    module_file = source/'tools'/f'openhw_{component.lower()}.py'
+    module_version = re.search(r"^(?:UPDATER_)?VERSION = '([0-9.]+)'$",
+                              module_file.read_text(encoding='utf-8'), re.MULTILINE)
+    if not module_version or module_version[1] != version:
+        raise ValueError(component + ' version mismatch')
     original = args.installed/'Development/Installer/OpenHW-SetupEngine.exe'
     support = args.runtime_support or original.parent/'Development'
     if not all((support/name).is_file() for name in ('python312.dll','_ssl.pyd','base_library.zip')):
@@ -39,7 +45,7 @@ def main():
     pyz = ZlibArchiveReader(str(pyz_path), check_pymagic=True); raw = pyz_path.read_bytes()
     required = ('urllib.request','ssl','tkinter','zipfile','ctypes','generate_mission_skies')
     if any(module not in pyz.toc for module in required): raise ValueError('Installer runtime is missing required modules')
-    modules=['openhw_updater','release_sky_lighting']
+    modules=['openhw_updater','release_sky_lighting','release_mission_authoring']
     modules+=['openhw_launcher','openhw_launcher_ui','launcher_settings','launcher_languages','openhw_diagnostics']
     replacements = {module:compile((source/'tools'/(module+'.py')).read_text(encoding='utf-8'),module+'.py','exec')
                     for module in modules}

@@ -1372,7 +1372,7 @@ void aiplayerShipDied(ShipPtr ship)
     AIPlayer *aiplayer;
     uword playerIndex;
 
-    kasShipDied(ship);      // kas runs even when NIS running, so always report ship deaths.
+    kasSelectionObjectDied((SpaceObj *)ship); // KAS runs during scripted cinematics.
 
     if (ship->flags & SOF_NISShip)
     {

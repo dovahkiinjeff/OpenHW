@@ -53,6 +53,16 @@ def stage(repo, profile, destination, normal_build=None, diagnostic_build=None, 
        'sl.common.dll','sl.interposer.dll','sl.dlss.dll','sl.dlss_d.dll','sl.dlss_g.dll','sl.reflex.dll','sl.pcl.dll',
        'amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll','amd_fidelityfx_framegeneration_dx12.dll')
     for name in libraries:shutil.copyfile(diag/name,runtime/name)
+    agility_files = ('D3D12/D3D12Core.dll', 'D3D12/LICENSE.txt')
+    if any((build_dir / name).exists() for build_dir in (normal, diag) for name in agility_files):
+        for name in agility_files:
+            normal_agility, diagnostic_agility = normal / name, diag / name
+            if (not normal_agility.is_file() or not diagnostic_agility.is_file() or
+                    sha(normal_agility) != sha(diagnostic_agility)):
+                raise ValueError('Normal and diagnostics builds require matching Agility files: ' + name)
+            target = runtime / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(normal_agility, target)
     for name in ('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'):
         shutil.copyfile(imports/name,runtime/name)
     (runtime/'Data/UI').mkdir(parents=True,exist_ok=True)

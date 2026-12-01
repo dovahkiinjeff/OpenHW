@@ -796,6 +796,22 @@ Ship *nisNewObjectCreate(nisplaying *NIS, sdword index, nisheader *header, space
             newShip->flags |= SOF_DontApplyPhysics | SOF_Selectable | SOF_Targetable;
             break;
         case NSR_Asteroid:
+            if (singlePlayerCataclysmOpeningBattle() && path->type == Asteroid1)
+            {
+                if (path->instance == 5)
+                {
+                    newShip = (Ship *)univAddAsteroid(Asteroid0, &startVector);
+                    newShip->health = REALlyBig;
+                    break;
+                }
+                if (path->instance == 24)
+                {
+                    newShip = (Ship *)univAddAsteroid(path->type, &startVector);
+                    bitSet(newShip->flags, SOF_Hide);
+                    newShip->health = REALlyBig;
+                    break;
+                }
+            }
             newShip = (Ship *)univAddAsteroid(path->type, &startVector);
             newShip->health = REALlyBig;
             break;
@@ -921,6 +937,29 @@ void nisCameraPrepareForCopy(Camera *cam)
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
+static void nisOpeningBattleClearFlightPath(nisheader *header)
+{
+    spaceobjpath *first = NULL, *second = NULL;
+    sdword i, axis, sample;
+    for (i = 0; i < header->nObjectPaths; ++i)
+    {
+        spaceobjpath *path = &header->objectPath[i];
+        if (path->race != NSR_Asteroid || path->type != Asteroid1) continue;
+        if (path->instance == 5) first = path;
+        if (path->instance == 24) second = path;
+    }
+    if (!first || !second) return;
+    /* The two original flyby tracks pass through these static scene rocks.
+       Keep one small rock between their old positions. */
+    for (axis = 0; axis < 3; ++axis)
+    {
+        real32 center = (first->curve[axis][NIS_FirstKeyFrame] +
+                         second->curve[axis][NIS_FirstKeyFrame]) * 0.5f;
+        for (sample = 0; sample < first->nSamples; ++sample)
+            first->curve[axis][sample] = center;
+    }
+}
+
 nisplaying *nisStart(nisheader *header, vector *position, matrix *coordSystem)
 {
     nisplaying *newHeader;
@@ -954,6 +993,8 @@ nisplaying *nisStart(nisheader *header, vector *position, matrix *coordSystem)
     newHeader->objectsInMotion = (objectmotion *)((ubyte *)newHeader + sizeof(nisplaying));
     newHeader->camerasInMotion = (cameramotion *)((ubyte *)newHeader->objectsInMotion + header->nObjectPaths * sizeof(objectmotion));
     newHeader->iCurrentEvent = 0;
+    if (singlePlayerCataclysmOpeningBattle())
+        nisOpeningBattleClearFlightPath(header);
     //initialize all the motion paths
     newHeader->objectSplines = memAlloc(sizeof(splinecurve) * 6 * newHeader->nObjects, "objSplinePool", NonVolatile);
     curve = newHeader->objectSplines;
@@ -2107,9 +2148,10 @@ sdword nisFindObjectByName(nisheader *header, char *name)
             return(index);
         }
         */
-        if (path->instance == instance && path->race == race)
-        {                                                   //if instance and race match
-            switch (race)
+        if (path->instance == instance && (path->race == race ||
+            (singlePlayerCataclysmPrologue() && race == NSR_Derelict && path->race == NSR_Generic)))
+        {
+            switch (path->race)
             {
                 case R1:                                    //any ship type
                 case R2:
@@ -2321,11 +2363,15 @@ void nisAttack(nisplaying *NIS, nisevent *event)
 
     goodShip = (Ship *)NIS->objectsInMotion[event->shipID].spaceobj;
     badShip = (Ship *)NIS->objectsInMotion[event->param[0]].spaceobj;
+    if (!goodShip || !badShip || (goodShip->flags & SOF_Dead) || (badShip->flags & SOF_Dead))
+        return;
     selectone.numShips = 1;
     selectone.ShipPtr[0] = goodShip;
     attack.numTargets = 1;
     attack.TargetPtr[0] = (SpaceObjRotImpTarg *)badShip;
-    if (goodShip->playerowner == badShip->playerowner)
+    /* The battle scene supplies explicit targets. Passive combat can
+       abandon them before the ion or missile firing window. */
+    if (goodShip->playerowner == badShip->playerowner || singlePlayerCataclysmOpeningBattle())
     {
         clAttack(&universe.mainCommandLayer,&selectone,&attack);
     }
@@ -2362,6 +2408,11 @@ void nisObjectShow(nisplaying *NIS, nisevent *event)
     ShipRace race = NIS->header->objectPath[event->shipID].race;
     etgeffectstatic *stat;
     Effect *newEffect;
+
+    if (race == NSR_Asteroid && singlePlayerCataclysmOpeningBattle() &&
+        NIS->header->objectPath[event->shipID].type == Asteroid1 &&
+        NIS->header->objectPath[event->shipID].instance == 24)
+        return;
 
     if (race == NSR_Effect)
     {                                                       //if we are showing an effect, count it as starting up the effect
@@ -2676,6 +2727,8 @@ void nisDamageLevel(nisplaying *NIS, nisevent *event)
 #endif 
 void nisRemainAtEnd(nisplaying *NIS, nisevent *event)
 {
+    /* The mission loader has already assembled the player's fleet. */
+    if (singlePlayerCataclysmPrologue()) return;
     bitSet(NIS->objectsInMotion[event->shipID].flags, OMF_RemainAtEnd);
     if (event->param[0])
     {
@@ -2987,9 +3040,10 @@ void nisMeshAnimationStart(nisplaying *NIS, nisevent *event)
     sdword animIndex;
     madanim *anim;
 
-    dbgAssertOrIgnore(goodShip->madBindings != NULL);
+    if (!goodShip || !goodShip->madBindings) return;
     anim = goodShip->madBindings;
     animIndex = madAnimIndexFindByName(anim->header, (char *)event->param[0]);
+    if (animIndex < 0 || animIndex >= anim->header->nAnimations) return;
     if (anim->nCurrentAnim != -1)
     {                                                       //if there is an animation playing
         //!!! store current animation info somewhere and delete it when we're done
@@ -3321,6 +3375,18 @@ void nisUniverseHideToggle(nisplaying *NIS, nisevent *event)
     }
 }
 
+void nisEnterCataclysmPrologue(void)
+{
+    nisPreviousBackground = memStringDupeNV(btgLastBackground);
+    nisPreviousTheta = btgGetTheta();
+    nisPreviousPhi = btgGetPhi();
+    btgSetTheta(250.0f);
+    btgSetPhi(0.0f);
+    btgLoad("Cataclysm\\BTG\\NIS01.btg");
+    nisUniverseHideToggle(NULL, NULL);
+    nisUniversePauseToggle(NULL, NULL);
+}
+
 /*-----------------------------------------------------------------------------
     Name        : nisNewEvent
     Description : Allocate and return a new event.
@@ -3636,10 +3702,14 @@ void nisRemainAtEndSet(char *directory,char *field,void *dataToFillIn)
 
 void nisCameraFOVSet(char *directory,char *field,void *dataToFillIn)
 {
-    nisevent *event = nisNewEvent(NEO_CameraFOV);
-    int param;
-    scanf(field, "%d", &param);
-    event->param[0] = param;
+    real32 fov;
+
+    if (sscanf(field, "%f", &fov) != 1 || !(fov > 0.0f && fov < 180.0f))
+    {
+        dbgWarningf(DBG_Loc, "Invalid cinematic camera FOV '%s'", field);
+        return;
+    }
+    nisNewEventNoObject(NEO_CameraFOV)->param[0] = Real32ToSdword(fov);
 }
 void nisRaceSwap(char *directory,char *field,void *dataToFillIn)
 {
@@ -4536,7 +4606,7 @@ int nisEventSortCB(const void *p1, const void *p2)
     Outputs     :
     Return      : index, in this NIS's registry of the newly loaded generic object.
 ----------------------------------------------------------------------------*/
-sdword nisGenericObjectRegister(nisheader *header, char *name)
+static sdword nisGenericObjectRegister(nisheader *header, char *name, bool32 fromRaceDerelict)
 {
     sdword index;
     nisgenericobject *generic;
@@ -4557,11 +4627,13 @@ sdword nisGenericObjectRegister(nisheader *header, char *name)
     header->nGenericObjects++;
     strcpy(generic->name, name);
     generic->staticInfo = memAlloc(sizeof(DerelictStaticInfo), "NISGenericStat", 0);
+    memset(generic->staticInfo, 0, sizeof(DerelictStaticInfo));
     strcpy(shipFile, name);
     strcat(shipFile, ".shp");
 #ifdef _WIN32
     InitStatDerelictInfoByPath(generic->staticInfo, NUM_DERELICTTYPES + index,
-        singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission())?"Cataclysm\\Misc\\":"Misc\\", shipFile);
+        fromRaceDerelict ? "Cataclysm\\Race_Derelict\\" :
+        singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()) ? "Cataclysm\\Misc\\" : "Misc\\", shipFile);
 #else
     InitStatDerelictInfoByPath(generic->staticInfo, NUM_DERELICTTYPES + index, "Misc/", shipFile);
 #endif
@@ -4914,6 +4986,11 @@ nisheader *nisLoad(char *fileName, char *scriptName)
                 break;
             case NSR_Derelict:
                 type = StrToDerelictType(string);
+                if (type < 0 && singlePlayerCataclysmPrologue())
+                {
+                    type = nisGenericObjectRegister(newHeader, string, TRUE);
+                    objPath->race = NSR_Generic;
+                }
                 break;
             case NSR_Effect:
 #ifdef _WIN32
@@ -4925,7 +5002,7 @@ nisheader *nisLoad(char *fileName, char *scriptName)
                 type = (ShipType)etgEffectCodeLoad(effectPath);
                 break;
             case NSR_Generic:
-                type = nisGenericObjectRegister(newHeader, string);
+                type = nisGenericObjectRegister(newHeader, string, FALSE);
                 break;
             default:;
 #if NIS_ERROR_CHECKING

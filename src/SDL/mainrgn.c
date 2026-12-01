@@ -1,5 +1,6 @@
 #include "NavigationOrders.h"
 #include "CataclysmCampaign.h"
+#include "CataclysmDisguise.h"
 #include "CataclysmWorker.h"
 #include "CataclysmSalvage.h"
 #include "../Network/MatchRules.h"
@@ -3288,6 +3289,115 @@ sdword mrDeleteAllAtomsWithin(fescreen *screen, sdword atomIndex)
     return(lowest);
 }
 
+static struct
+{
+    sdword group;
+    char *linkName;
+    fescreen screen;
+    featom atoms[CATA_DISGUISE_GROUP_CAPACITY + 1];
+    CataDisguiseMenuChoice choices[CATA_DISGUISE_GROUP_CAPACITY];
+} mrMimicGroups[] = {
+    {CATA_DISGUISE_MY_SHIPS, "CSM_MimicOwn", {"OpenHWMimicOwn"}},
+    {CATA_DISGUISE_ENEMY_SHIPS, "CSM_MimicEnemy", {"OpenHWMimicEnemy"}},
+    {CATA_DISGUISE_ASTEROIDS, "CSM_MimicAsteroids", {"OpenHWMimicAsteroids"}}
+};
+
+static featom mrMimicMenuAtoms[4];
+static felink mrMimicMenuLinks[3];
+static fescreen mrMimicMenu = {"OpenHWMimicMenu", 0, 0, 0, mrMimicMenuLinks, mrMimicMenuAtoms};
+
+static void mrMimicMenuRow(fescreen *screen, const featom *source, char *name,
+                           udword flags, void *data, sdword y, uword tab)
+{
+    featom item = *source;
+    item.name = name;
+    item.flags = flags;
+    item.status = 0;
+    item.y = item.loadedY = (sword)y;
+    item.tabstop = tab;
+    item.pData = (ubyte *)data;
+    item.region = NULL;
+    memset(item.hotKey, 0, sizeof(item.hotKey));
+    item.hotKeyModifiers = 0;
+    screen->atoms[screen->nAtoms++] = item;
+    screen->atoms[0].height = max(screen->atoms[0].height, y + item.height);
+}
+
+static void mrMimicPopupBase(fescreen *screen, featom *atoms, const featom *base)
+{
+    screen->nAtoms = 1;
+    screen->nLinks = 0;
+    screen->atoms = atoms;
+    atoms[0] = *base;
+    atoms[0].flags = FAF_Popup;
+    atoms[0].status = 0;
+    atoms[0].region = NULL;
+    atoms[0].x = atoms[0].loadedX = 0;
+    atoms[0].y = atoms[0].loadedY = 0;
+    atoms[0].height = atoms[0].loadedHeight = 0;
+    atoms[0].width = atoms[0].loadedWidth = (sword)uiScaleSize(192);
+}
+
+static void mrAddMimicCommands(fescreen *screen)
+{
+    const SelectCommand *selection = (const SelectCommand *)&selSelected;
+    featom row;
+    const featom *source = NULL;
+    sdword i, j, bottom = 0;
+    uword tab = 0;
+
+    if (!singlePlayerGame || !hwIsCataclysmMission(spGetCurrentMission())) return;
+    for (i = 0; i < screen->nAtoms; ++i)
+    {
+        const featom *candidate = &screen->atoms[i];
+        if (candidate->type != FA_MenuItem) continue;
+        if (!source) source = candidate;
+        bottom = max(bottom, candidate->y + candidate->height);
+        tab = max(tab, candidate->tabstop);
+    }
+    if (!source) return;
+
+    row = *source;
+    row.x = row.loadedX = 0;
+    row.height = row.loadedHeight = (sword)max(row.height, uiScaleSize(18));
+    row.width = row.loadedWidth = (sword)uiScaleSize(192);
+    mrMimicPopupBase(&mrMimicMenu, mrMimicMenuAtoms, &screen->atoms[0]);
+    for (i = 0; i < (sdword)(sizeof(mrMimicGroups) / sizeof(mrMimicGroups[0])); ++i)
+    {
+        fescreen *options = &mrMimicGroups[i].screen;
+        sdword count = cataDisguiseMenuChoices(selection, mrMimicGroups[i].group, mrMimicGroups[i].choices);
+        if (count == 0) continue;
+        mrMimicPopupBase(options, mrMimicGroups[i].atoms, &screen->atoms[0]);
+        for (j = 0; j < count; ++j)
+            mrMimicMenuRow(options, &row, "CSM_MimicChoice", FAF_Function, &mrMimicGroups[i].choices[j],
+                           j * row.height, (uword)(j + 1));
+        feScreenEntryAdd(options);
+        mrMimicMenuLinks[mrMimicMenu.nLinks++] = (felink){mrMimicGroups[i].linkName, 0, options->name};
+        mrMimicMenuRow(&mrMimicMenu, &row, mrMimicGroups[i].linkName, FAF_Link, NULL,
+                       mrMimicMenu.atoms[0].height, mrMimicMenu.nLinks);
+    }
+
+    if (mrMimicMenu.nLinks)
+    {
+        feScreenEntryAdd(&mrMimicMenu);
+        screen->links[screen->nLinks++] = (felink){"CSM_Mimic", 0, mrMimicMenu.name};
+        mrMimicMenuRow(screen, source, "CSM_Mimic", FAF_Link, NULL, bottom, ++tab);
+        bottom += source->height;
+    }
+    if (cataDisguiseMenuCanReveal(selection))
+        mrMimicMenuRow(screen, source, "CSM_Unmimic", FAF_Function, NULL, bottom, ++tab);
+}
+
+void mrMimicMenuCommand(char *name, featom *atom)
+{
+    const SelectCommand *selection = (const SelectCommand *)&selSelected;
+    if (playPackets || mrDisabled || (universePause && !hwMatchOption(OH_PAUSE_ORDERS, opPauseOrders))) return;
+    if (feNamesEqual(name, "CSM_Unmimic"))
+        cataDisguiseMenuReveal(selection);
+    else if (atom->pData)
+        cataDisguiseMenuApply(selection, (const CataDisguiseMenuChoice *)atom->pData);
+}
+
 /*-----------------------------------------------------------------------------
     Name        : mrMenuDisplay
     Description : Display a right-click menu for a certain set of ships
@@ -3345,17 +3455,12 @@ void mrMenuDisplay(udword actionMask, TypeOfFormation currentFormation, udword t
     staticScreen = feScreenFind("RightClickMenu");          //find the screen
     newScreen = memAlloc(sizeof(fescreen), "tempMenu", 0);  //allocate the temp screen
     *newScreen = *staticScreen;                             //copy the static screen to the temp screen
+    newScreen->links = memAlloc(sizeof(felink) * (staticScreen->nLinks + 1), "tempMenuLink", 0);
     if (staticScreen->nLinks > 0)
     {
-        newScreen->links = memAlloc(sizeof(felink) * staticScreen->nLinks, "tempMenuLink", 0);
         memcpy(newScreen->links, staticScreen->links, sizeof(felink) * staticScreen->nLinks);
     }
-    else
-    {
-        newScreen->links = NULL;
-    }
-    /* Reserve one extra atom.  The shipped RightClickMenu FIB has no dossier
-       entry, so the modern action must be synthesized after legacy filtering. */
+    /* Dossier (1), linking (2), navigation (4), and Mimic (2). */
     newScreen->atoms = memAlloc(sizeof(featom) * (staticScreen->nAtoms + 9), "tempMenuAtoms", 0);
     memcpy(newScreen->atoms, staticScreen->atoms, sizeof(featom) * staticScreen->nAtoms);
     qsort(newScreen->atoms, staticScreen->nAtoms, sizeof(featom), mrAtomSortCompare);
@@ -3507,6 +3612,7 @@ void mrMenuDisplay(udword actionMask, TypeOfFormation currentFormation, udword t
         }
         newScreen->atoms[0].height=max(newScreen->atoms[0].height,bottom);
     }
+    mrAddMimicCommands(newScreen);
     mrModernizeMenuWidth(newScreen);
     //start the actual menu
     feMenuStart(smSensorsActive && smBaseRegion != NULL ? smBaseRegion : ghMainRegion, newScreen, mouseCursorX(), mouseCursorY());

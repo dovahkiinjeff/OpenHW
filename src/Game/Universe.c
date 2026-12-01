@@ -1668,9 +1668,11 @@ void InitStatAsteroidInfo(AsteroidStaticInfo *asteroidStatInfo,AsteroidType aste
     asteroidtypestr = AsteroidTypeToStr(asteroidtype);
 
 #ifdef _WIN32
-    strcpy(directory,"Resources\\Asteroids\\");
+    strcpy(directory, singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission())
+        ? "Cataclysm\\Resources\\Asteroids\\" : "Resources\\Asteroids\\");
 #else
-    strcpy(directory,"Resources/Asteroids/");
+    strcpy(directory, singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission())
+        ? "Cataclysm/Resources/Asteroids/" : "Resources/Asteroids/");
 #endif
 //    strcat(directory,asteroidtypestr);
 //    strcat(directory,"\\");
@@ -2134,7 +2136,7 @@ void InitStatShipInfo(ShipStaticInfo *statinfo,ShipType type,ShipRace race)
         snprintf(cataStem,sizeof(cataStem),"%c%s",race==R1?'k':'t',shiptypestr);
         shiptypestr=cataStem;
     }
-    strcpy(directory,(type==CataMessagePod || type==CataSlipgateLarge)?"Cataclysm\\RACE_DERELICT":IS_CATA_SHIP(type)?"Cataclysm\\RACE_SECT":
+    strcpy(directory,(type==CataMessagePod || type==CataSlipgateLarge || type==CataEcclesiam)?"Cataclysm\\RACE_DERELICT":IS_CATA_SHIP(type)?"Cataclysm\\RACE_SECT":
         cataGameplay?(race==R1?"Cataclysm\\RACE_KUSHAN":race==R2?"Cataclysm\\RACE_TAIDAN":"Cataclysm\\RACE_P1"):ShipRaceToStr(race));
 //    strcat(directory,"\\");
 //    strcat(directory,shiptypestr);
@@ -4656,7 +4658,8 @@ bool32 unitCapCanCreateShip(ShipType ship, shipsinprogress *factory, shipavailab
 
     /* Keep cap totals maintained for scripts/statistics, but bypass every
        total/class/type construction limit for the local single-player game. */
-    if (hwMatchPlayerOption(OH_DISABLE_UNIT_CAPS,opDisableUnitCaps,player->playerIndex))
+    if (ship != CataMothershipDockingBay &&
+        hwMatchPlayerOption(OH_DISABLE_UNIT_CAPS,opDisableUnitCaps,player->playerIndex))
     {
         return(TRUE);
     }

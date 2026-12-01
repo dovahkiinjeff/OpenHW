@@ -9,7 +9,7 @@ import re
 import shutil
 import json
 
-MISSION_DEFAULT = re.compile(r'(?:mission(?:0[1-9]|1[0-6])|cataclysmmission0[12])\.rtx(?:map|light)', re.I)
+MISSION_DEFAULT = re.compile(r'(?:mission(?:0[1-9]|1[0-6])|cataclysmmission0[1-3])\.rtx(?:map|light)', re.I)
 
 def select_mission_files(root):
     root=Path(root).resolve()

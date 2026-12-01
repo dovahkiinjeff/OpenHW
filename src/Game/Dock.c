@@ -1137,6 +1137,7 @@ void LaunchCleanup(struct CommandToDo *launchtodo)
     ship = launchtodo->selection->ShipPtr[0];
 
     dbgAssertOrIgnore(launchtodo->selection->numShips == 1);
+    bitClear(ship->specialFlags2, SPECIAL_2_CataArrivalParade);
     RemoveShipFromLaunching(ship);
 }
 

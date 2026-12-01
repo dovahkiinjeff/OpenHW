@@ -220,7 +220,7 @@ static TechPrintList cataMission1TechList[]={
     {ITEM_TECHNOLOGY,0,SalvageTech},
     {ITEM_ENDLIST,0,0}
 };
-static TechPrintList cataMission2TechList[]={
+static TechPrintList cataCampaignTechList[]={
     {ITEM_CLASSHEADER,0,SupportHeading},
     {ITEM_TECHNOLOGY,0,CATA_FIGHTER_DRIVE_TECH},
     {ITEM_TECHNOLOGY,0,CATA_LINK_TECH},
@@ -228,6 +228,8 @@ static TechPrintList cataMission2TechList[]={
     {ITEM_TECHNOLOGY,0,CATA_SALVAGE_TECH},
     {ITEM_TECHNOLOGY,0,CATA_MIMIC_TECH},
     {ITEM_TECHNOLOGY,0,CATA_AFTERBURNER_TECH},
+    {ITEM_TECHNOLOGY,0,CATA_MICRO_SHIP_TECH},
+    {ITEM_TECHNOLOGY,0,CATA_MISSILE_TECH},
     {ITEM_ENDLIST,0,0}
 };
 TechPrintList PlayerTechListStatic[NUMTECHSINLIST] =
@@ -2222,7 +2224,7 @@ sdword rmResearchGUIBegin(regionhandle region, smemsize ID, udword event, udword
     }
 
     if(singlePlayerGame && spGetCurrentMission()==MISSION_CATA_1_HIIGARA)PlayerTechList=cataMission1TechList;
-    else if(singlePlayerGame && spGetCurrentMission()==MISSION_CATA_2_OUTSKIRTS)PlayerTechList=cataMission2TechList;
+    else if(singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()))PlayerTechList=cataCampaignTechList;
     for (index=0;index<NUM_RESEARCHLABS;index++)
     {
         labbuttons[index].lab = &universe.curPlayerPtr->researchinfo.researchlabs[index];

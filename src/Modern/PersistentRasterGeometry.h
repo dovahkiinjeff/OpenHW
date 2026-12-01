@@ -2,6 +2,8 @@
 #include "PersistentMeshSource.h"
 #include "../ThirdParty/meshoptimizer/src/meshoptimizer.h"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -17,6 +19,31 @@ struct PersistentRasterData {
     std::vector<PersistentRasterVertex> vertices;
     std::vector<unsigned int> indices;
 };
+
+inline std::vector<unsigned> buildReducedHullIndices(const PersistentRasterData &data)
+{
+    const size_t count = data.indices.size();
+    if (count < 384 || count > 60000 || data.vertices.empty()) return {};
+    std::vector<std::array<float, 5>> attributes(data.vertices.size());
+    for (size_t i = 0; i < data.vertices.size(); ++i)
+    {
+        const auto &vertex = data.vertices[i];
+        for (float value : vertex.position) if (!std::isfinite(value)) return {};
+        for (float value : vertex.uv) if (!std::isfinite(value)) return {};
+        for (float value : vertex.normal) if (!std::isfinite(value)) return {};
+        attributes[i] = {vertex.uv[0], vertex.uv[1], vertex.normal[0], vertex.normal[1], vertex.normal[2]};
+    }
+    const float weights[] = {0.5f, 0.5f, 0.25f, 0.25f, 0.25f};
+    // Preserve each material's edge and penalize moving texture/normal detail.
+    std::vector<unsigned> reduced(count);
+    const size_t size = meshopt_simplifyWithAttributes(reduced.data(), data.indices.data(), count,
+        data.vertices.front().position, data.vertices.size(), sizeof(PersistentRasterVertex),
+        attributes.front().data(), sizeof(attributes.front()), weights, 5, nullptr,
+        (count / 6) * 3, 0.01f, meshopt_SimplifyLockBorder, nullptr);
+    if (!size || size >= count * 3 / 4) return {};
+    reduced.resize(size);
+    return reduced;
+}
 template<class T> inline T persistentRead(const void *data,std::size_t offset) {
     T value;std::memcpy(&value,static_cast<const unsigned char *>(data)+offset,sizeof(T));return value;
 }

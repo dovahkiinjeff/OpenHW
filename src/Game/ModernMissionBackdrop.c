@@ -1098,9 +1098,9 @@ static bool32 mmbLoadHdrMetadata(sdword logicalMission, sdword assetMission)
     return TRUE;
 }
 
-/* The Outskirts sky is drawn by its own BTG. Seed the editor from the
+/* These Cataclysm skies are drawn by their BTGs. Seed the editor from the
    owned HSF key/ambient and use the same modern lighting path as an HDR sky. */
-static void mmbPrepareCataclysmOutskirtsLighting(sdword mission)
+static void mmbPrepareCataclysmMapLighting(sdword mission)
 {
     HWModernMapLightEmitter light;
     unsigned int count, i;
@@ -1128,6 +1128,8 @@ static void mmbPrepareCataclysmOutskirtsLighting(sdword mission)
         }
     }
     mmbLightingMission = mission;
+    HW_DIAG_FPRINTF(stderr, "[ModernBackdrop] Cataclysm Mission %02d lighting ready from map lights (%u emitters, key=%d).\n",
+        hwCataclysmMissionNumber((MissionEnum)mission), count, mmbGodRaySourceValid);
 }
 
 static bool32 mmbEnsureTexture(sdword mission)
@@ -1143,9 +1145,9 @@ static bool32 mmbEnsureTexture(sdword mission)
     udword format;
     GLint maximumTextureSize = 0;
 
-    if (mission == MISSION_CATA_2_OUTSKIRTS)
+    if (hwBackdropUsesCataclysmMapLights((MissionEnum)mission))
     {
-        mmbPrepareCataclysmOutskirtsLighting(mission);
+        mmbPrepareCataclysmMapLighting(mission);
         return FALSE;
     }
     if (assetMission == 0) return FALSE;

@@ -154,6 +154,7 @@ void setMilitaryParade(struct CommandToDo *command);
 void setMilitaryParadeShip(struct CommandToDo *command, struct Ship *ship);
 bool32 shipInMilitaryParade(ShipPtr ship);
 void paradeSetTweakables(void);
+void paradeLoadSomtaaw(void);
 /* Reapply current SP authoring files after loading an older saved fleet. */
 void paradeCampaignLoaded(void);
 void paradeCampaignUpdate(void);

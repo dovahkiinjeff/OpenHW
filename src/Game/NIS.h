@@ -427,6 +427,7 @@ typedef spaceobjpath_disk lightpath_disk;
 extern bool32 nisIsRunning;
 /* True only while an NIS explicitly overrides the mission environment. */
 bool32 nisEnvironmentOverrideActive(void);
+void nisEnterCataclysmPrologue(void);
 extern bool32 nisCaptureCamera;
 extern Camera *nisCamera;
 extern taskhandle nisTaskHandle;

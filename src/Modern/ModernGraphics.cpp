@@ -16,6 +16,7 @@
 #include "FrameGenerationCompositeShader.h"
 #include "GoodGodRaysShader.h"
 #include "PresentedFrameRate.h"
+#include "RenderCpuTimings.h"
 #include "WindowsDiagnostics.h"
 #include "WindowsSplash.h"
 #include "WindowsSplash.h"
@@ -71,6 +72,105 @@ static std::chrono::steady_clock::time_point performanceClockNow()
                                    : std::chrono::steady_clock::now();
 }
 
+#if HW_ENABLE_DIAGNOSTICS && defined(_WIN32) && defined(HW_ENABLE_D3D12_BACKEND)
+namespace {
+using RenderCpuClock = std::chrono::steady_clock;
+
+struct RenderCpuFrame
+{
+    HWRenderCpuPhase phase = HWRenderCpuPhaseCount;
+    RenderCpuClock::time_point phaseStarted = {};
+    std::array<RenderCpuClock::duration, HWRenderCpuPhaseCount> elapsed = {};
+
+    void switchTo(HWRenderCpuPhase next, RenderCpuClock::time_point now)
+    {
+        elapsed[phase] += now - phaseStarted;
+        phase = next;
+        phaseStarted = now;
+    }
+};
+
+thread_local RenderCpuFrame renderCpuFrame;
+
+struct RenderCpuFrameEnd
+{
+    ~RenderCpuFrameEnd() { renderCpuFrame.phase = HWRenderCpuPhaseCount; }
+};
+
+struct RenderCpuPostTimes
+{
+    RenderCpuClock::duration total = {};
+    RenderCpuClock::duration upscale = {};
+    RenderCpuClock::duration frameGeneration = {};
+};
+
+struct RenderCpuWindow
+{
+    std::array<RenderCpuClock::duration, HWRenderCpuPhaseCount> elapsed = {};
+    double peakRecordMs = 0.0;
+    RenderCpuPostTimes post;
+    double rayRecordMs = 0.0;
+
+    void add(const RenderCpuFrame &frame, double recordMs,
+        const RenderCpuPostTimes &postTimes, double rayMs)
+    {
+        for (size_t i = 0; i < elapsed.size(); ++i)
+            elapsed[i] += frame.elapsed[i];
+        peakRecordMs = std::max(peakRecordMs, recordMs);
+        post.total += postTimes.total;
+        post.upscale += postTimes.upscale;
+        post.frameGeneration += postTimes.frameGeneration;
+        rayRecordMs += rayMs;
+    }
+
+    void log(unsigned long long frame, unsigned long long samples,
+             double recordMs, double fenceWaitMs) const
+    {
+        static constexpr const char *phaseNames[] = {
+#define HW_RENDER_CPU_LABEL(name) #name,
+            HW_RENDER_CPU_PHASES(HW_RENDER_CPU_LABEL)
+#undef HW_RENDER_CPU_LABEL
+        };
+        const double count = static_cast<double>(samples);
+        const auto averageMs = [count](RenderCpuClock::duration time) {
+            return std::chrono::duration<double, std::milli>(time).count() / count;
+        };
+        char phases[1024] = {};
+        size_t used = 0;
+        double accountedMs = 0.0;
+        for (size_t i = 0; i < elapsed.size(); ++i)
+        {
+            const double avg = averageMs(elapsed[i]) -
+                (i == HWRenderCpuFrameSetup ? fenceWaitMs : 0.0);
+            accountedMs += avg;
+            const int written = std::snprintf(phases + used, sizeof(phases) - used,
+                " %s=%.3f", phaseNames[i], avg);
+            if (written < 0 || static_cast<size_t>(written) >= sizeof(phases) - used)
+                break;
+            used += static_cast<size_t>(written);
+        }
+        HW_DIAG_FPRINTF(stderr,
+            "[RenderCPU] frame=%llu samples=%llu main-thread wall ms/frame: "
+            "record=%.3f peakRecord=%.3f unaccounted=%.3f%s\n",
+            frame, samples, recordMs, peakRecordMs, recordMs - accountedMs, phases);
+        HW_DIAG_FPRINTF(stderr,
+            "[RenderCPU] frame=%llu worker recording wall ms/frame (may overlap main): "
+            "DXR=%.3f post=%.3f UpscalerEvaluate=%.3f FrameGenerationPrep=%.3f\n",
+            frame, rayRecordMs / count, averageMs(post.total),
+            averageMs(post.upscale), averageMs(post.frameGeneration));
+    }
+};
+}
+
+extern "C" HWRenderCpuPhase hwRenderCpuSwitch(HWRenderCpuPhase next)
+{
+    const HWRenderCpuPhase previous = renderCpuFrame.phase;
+    if (previous != HWRenderCpuPhaseCount && previous != next)
+        renderCpuFrame.switchTo(next, RenderCpuClock::now());
+    return previous;
+}
+#endif
+
 static hwmodern::PresentedFrameRate presentedFrameRate;
 static void recordPresentedFrame(unsigned int count = 1)
 {
@@ -104,6 +204,8 @@ extern "C" float hwModernGraphicsGetFramesPerSecond(void)
 #include <shellapi.h>
 #include <shlobj.h>
 #include <d3d12.h>
+#include "D3D12AgilityRuntime.h"
+#include "D3D12ShaderVariants.h"
 #include "DustFroxelRootSignature.h"
 #include "DustScreenBindings.h"
 #include "GoodGodRaysPass.h"
@@ -122,9 +224,15 @@ extern "C" float hwModernGraphicsGetFramesPerSecond(void)
 #include <wrl/client.h>
 #if defined(HW_ENABLE_D3D12_BACKEND)
 #include "DustSunVisibilityShader.h"
+#include "PresenterShaderVariants.h"
 #include "DustShadowPolicy.h"
 #include "DustTileBounds.h"
 #include "OpenMWCloudNoise.h"
+#else
+namespace hwmodern::shaders {
+inline constexpr ShaderVariants PresentVS, PresentPS, DustScreenPS, GoodGodRaysPS,
+    DustScreenGuidedPS, BuildDustFroxelCS, CompositeVS, CompositePS;
+}
 #endif
 
 #ifndef GL_PACK_ROW_LENGTH
@@ -3111,6 +3219,9 @@ struct D3D12Presenter
     // Wall-clock attribution; driver calls may block and are not pure CPU work.
     double cpuFrameFenceWaitMilliseconds = 0.0;
     double cpuFrameDxrRecordMilliseconds = 0.0;
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    RenderCpuWindow cpuRenderTimings;
+#endif
     double cpuFenceWaitMilliseconds = 0.0;
     double cpuRecordStageMilliseconds = 0.0;
     double cpuQueueExecuteMilliseconds = 0.0;
@@ -4715,6 +4826,7 @@ void copyAdapterName(const wchar_t *source, char *destination,
 HRESULT selectHardwareAdapter(IDXGIFactory6 *factory,
                               ComPtr<IDXGIAdapter1> &selected)
 {
+    hwmodern::activateAgilityRuntime();
     if (factory == nullptr)
     {
         return E_INVALIDARG;
@@ -5228,6 +5340,39 @@ bool compileDustFroxelShader(ComPtr<ID3DBlob> &bytecode)
         "HomeworldModernDustFroxel.hlsl");
 }
 
+HRESULT createPresenterGraphicsPipeline(D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline,
+    ID3D12PipelineState **output, const hwmodern::ShaderVariants &pixel,
+    const char *entry, const char *task, const char *label, const char *source = nullptr)
+{
+    auto *device = presenter.device.Get();
+    return hwmodern::tryShaderModels(device, [&](hwmodern::ShaderModel model) {
+        ComPtr<ID3DBlob> pixelBlob;
+        if (model == hwmodern::ShaderModel::Compatibility)
+        {
+            if (!presenter.presenterVertexShader &&
+                !compileShader("PresentVS", "vs_5_0", presenter.presenterVertexShader,
+                    "renderer.shader.present-vs", "Presentation vertex shader")) return E_FAIL;
+            if (!compileShader(entry, "ps_5_0", pixelBlob, task, label, nullptr,
+                    "HomeworldModernPresenter.hlsl", source)) return E_FAIL;
+            pipeline.VS = hwmodern::shaderBytecode(presenter.presenterVertexShader.Get());
+            pipeline.PS = hwmodern::shaderBytecode(pixelBlob.Get());
+        }
+        else
+        {
+            pipeline.VS = hwmodern::shaders::PresentVS.get(model);
+            pipeline.PS = pixel.get(model);
+            if (!pipeline.PS.pShaderBytecode) return E_FAIL;
+        }
+        const HRESULT result = device->CreateGraphicsPipelineState(&pipeline, IID_PPV_ARGS(output));
+        if (SUCCEEDED(result) && model != hwmodern::ShaderModel::Compatibility)
+        {
+            hwWindowsSplashTaskComplete("renderer.shader.present-vs", "Embedded presentation shader ready");
+            hwWindowsSplashTaskComplete(task, "Embedded pixel shader ready");
+        }
+        return result;
+    });
+}
+
 void resetGodRaySource(int mapIdentity)
 {
     presenter.godRayMapIdentity = mapIdentity;
@@ -5468,21 +5613,8 @@ bool createPresenterPipeline()
     }
     hwWindowsSplashTaskComplete("renderer.root.presenter", "Presentation bindings ready");
 
-    ComPtr<ID3DBlob> vertexShader;
-    ComPtr<ID3DBlob> pixelShader;
-    if (!compileShader("PresentVS", "vs_5_0", vertexShader,
-            "renderer.shader.present-vs", "Presentation vertex shader") ||
-        !compileShader("PresentPS", "ps_5_0", pixelShader,
-            "renderer.shader.present-ps", "Presentation pixel shader"))
-    {
-        return false;
-    }
-    presenter.presenterVertexShader = vertexShader;
-
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline = {};
     pipeline.pRootSignature = presenter.rootSignature.Get();
-    pipeline.VS = { vertexShader->GetBufferPointer(), vertexShader->GetBufferSize() };
-    pipeline.PS = { pixelShader->GetBufferPointer(), pixelShader->GetBufferSize() };
     pipeline.BlendState.AlphaToCoverageEnable = FALSE;
     pipeline.BlendState.IndependentBlendEnable = FALSE;
     D3D12_RENDER_TARGET_BLEND_DESC defaultBlend = {};
@@ -5518,8 +5650,8 @@ bool createPresenterPipeline()
        still cached above; creating this single lightweight PSO is negligible
        and keeps startup deterministic. */
     hwWindowsSplashTaskBegin("renderer.pso.present", "Presentation pipeline");
-    result = presenter.device->CreateGraphicsPipelineState(
-        &pipeline, IID_PPV_ARGS(&presenter.presenterPipeline));
+    result = createPresenterGraphicsPipeline(pipeline, presenter.presenterPipeline.ReleaseAndGetAddressOf(),
+        hwmodern::shaders::PresentPS, "PresentPS", "renderer.shader.present-ps", "Presentation pixel shader");
     if (FAILED(result))
     {
         logFailure("ID3D12Device::CreateGraphicsPipelineState", result);
@@ -5532,8 +5664,8 @@ bool createPresenterPipeline()
        bloom stay intact until the reconstruction pass. */
     pipeline.RTVFormats[0] = sceneFormat;
     hwWindowsSplashTaskBegin("renderer.pso.scene", "Scene prepass pipeline");
-    result = presenter.device->CreateGraphicsPipelineState(
-        &pipeline, IID_PPV_ARGS(&presenter.scenePrepassPipeline));
+    result = createPresenterGraphicsPipeline(pipeline, presenter.scenePrepassPipeline.ReleaseAndGetAddressOf(),
+        hwmodern::shaders::PresentPS, "PresentPS", "renderer.shader.present-ps", "Presentation pixel shader");
     if (FAILED(result))
     {
         logFailure("ID3D12Device::CreateGraphicsPipelineState(scene prepass)", result);
@@ -5541,15 +5673,9 @@ bool createPresenterPipeline()
     }
     hwWindowsSplashTaskComplete("renderer.pso.scene", "Scene prepass pipeline ready");
 
-    ComPtr<ID3DBlob> dustScreenShader;
-    if (!compileShader("DustScreenPS", "ps_5_0", dustScreenShader,
-            "renderer.shader.dust-screen", "Cloud composite shader"))
-        return false;
-    pipeline.PS = { dustScreenShader->GetBufferPointer(),
-                    dustScreenShader->GetBufferSize() };
     hwWindowsSplashTaskBegin("renderer.pso.dust-screen", "Cloud composite pipeline");
-    result = presenter.device->CreateGraphicsPipelineState(
-        &pipeline, IID_PPV_ARGS(&presenter.dustScreenPipeline));
+    result = createPresenterGraphicsPipeline(pipeline, presenter.dustScreenPipeline.ReleaseAndGetAddressOf(),
+        hwmodern::shaders::DustScreenPS, "DustScreenPS", "renderer.shader.dust-screen", "Cloud composite shader");
     if (FAILED(result))
     {
         logFailure("CreateGraphicsPipelineState(dust screen)", result);
@@ -5558,24 +5684,15 @@ bool createPresenterPipeline()
     hwWindowsSplashTaskComplete("renderer.pso.dust-screen", "Cloud composite pipeline ready");
     // Optional independent rays: failure retains the established procedural
     // fallback rather than preventing startup or silently losing sunlight.
-    ComPtr<ID3DBlob> godRayShader;
-    if (compileShader("GoodGodRaysPS", "ps_5_0", godRayShader,
-            "renderer.shader.god-rays", "Bounded sunlight shaft shader"))
-    {
-        pipeline.PS = {godRayShader->GetBufferPointer(), godRayShader->GetBufferSize()};
-        pipeline.RTVFormats[0] = hwmodern::godRayFieldFormat;
-        hwWindowsSplashTaskBegin("renderer.pso.god-rays", "Sunlight shaft pipeline");
-        result = presenter.device->CreateGraphicsPipelineState(
-            &pipeline, IID_PPV_ARGS(&presenter.godRayPipeline));
-        if (FAILED(result)) {
-            logFailure("CreateGraphicsPipelineState(god rays)", result);
-            hwWindowsSplashTaskSkip("renderer.pso.god-rays", "Using compatible sunlight fallback");
-        } else hwWindowsSplashTaskComplete("renderer.pso.god-rays", "Sunlight shaft pipeline ready");
-    }
-    else {
+    pipeline.RTVFormats[0] = hwmodern::godRayFieldFormat;
+    hwWindowsSplashTaskBegin("renderer.pso.god-rays", "Sunlight shaft pipeline");
+    result = createPresenterGraphicsPipeline(pipeline, presenter.godRayPipeline.ReleaseAndGetAddressOf(),
+        hwmodern::shaders::GoodGodRaysPS, "GoodGodRaysPS", "renderer.shader.god-rays", "Bounded sunlight shaft shader");
+    if (FAILED(result)) {
+        logFailure("CreateGraphicsPipelineState(god rays)", result);
         hwWindowsSplashTaskSkip("renderer.shader.god-rays", "Using compatible sunlight fallback");
         hwWindowsSplashTaskSkip("renderer.pso.god-rays", "Using compatible sunlight fallback");
-    }
+    } else hwWindowsSplashTaskComplete("renderer.pso.god-rays", "Sunlight shaft pipeline ready");
     return true;
 }
 
@@ -5595,29 +5712,44 @@ bool createDustFroxelPipeline()
     }
     hwWindowsSplashTaskComplete("renderer.root.dust", "Cloud bindings ready");
 
-    ComPtr<ID3DBlob> computeShader;
-    if (!compileDustFroxelShader(computeShader)) return false;
     D3D12_COMPUTE_PIPELINE_STATE_DESC pso = {};
     pso.pRootSignature = presenter.dustFroxelRootSignature.Get();
-    pso.CS = { computeShader->GetBufferPointer(), computeShader->GetBufferSize() };
     hwWindowsSplashTaskBegin("renderer.pso.dust-froxel", "Cloud grid pipeline");
-    result = presenter.device->CreateComputePipelineState(
-        &pso, IID_PPV_ARGS(&presenter.dustFroxelPipeline));
+    result = hwmodern::tryShaderModels(presenter.device.Get(), [&](hwmodern::ShaderModel model) {
+        ComPtr<ID3DBlob> computeShader;
+        if (model == hwmodern::ShaderModel::Compatibility)
+        {
+            if (!compileDustFroxelShader(computeShader)) return E_FAIL;
+            pso.CS = hwmodern::shaderBytecode(computeShader.Get());
+        }
+        else
+        {
+            pso.CS = hwmodern::shaders::BuildDustFroxelCS.get(model);
+            if (!pso.CS.pShaderBytecode) return E_FAIL;
+        }
+        return presenter.device->CreateComputePipelineState(
+            &pso, IID_PPV_ARGS(presenter.dustFroxelPipeline.ReleaseAndGetAddressOf()));
+    });
     if (FAILED(result))
     {
         logFailure("CreateComputePipelineState(dust froxel)", result);
         return false;
     }
+    hwWindowsSplashTaskComplete("renderer.shader.dust-froxel", "Cloud grid shader ready");
     hwWindowsSplashTaskComplete("renderer.pso.dust-froxel", "Cloud grid pipeline ready");
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 rayOptions = {};
     if (SUCCEEDED(presenter.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5,
         &rayOptions, sizeof(rayOptions))) &&
         rayOptions.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1)
     {
-        pso.CS = {g_hwDustSunVisibilityShader, sizeof(g_hwDustSunVisibilityShader)};
         hwWindowsSplashTaskBegin("renderer.pso.dust-sun", "Cloud sunlight pipeline");
-        result = presenter.device->CreateComputePipelineState(&pso,
-            IID_PPV_ARGS(&presenter.dustSunVisibilityPipeline));
+        result = hwmodern::tryShaderModels(presenter.device.Get(), [&](hwmodern::ShaderModel model) {
+            pso.CS = model == hwmodern::ShaderModel::Compatibility
+                ? D3D12_SHADER_BYTECODE{g_hwDustSunVisibilityShader, sizeof(g_hwDustSunVisibilityShader)}
+                : hwmodern::shaders::BuildDustSunColumnsCS.get(model);
+            return presenter.device->CreateComputePipelineState(&pso,
+                IID_PPV_ARGS(presenter.dustSunVisibilityPipeline.ReleaseAndGetAddressOf()));
+        });
         if (FAILED(result))
         {
             logFailure("CreateComputePipelineState(dust sunlight)", result);
@@ -6009,17 +6141,8 @@ bool ensureCloudFrameGenerationGuidePipeline()
         std::string source;
         if (!makeCloudFrameGenerationShaderSource(source))
             return failed("Cloud FG shader source extension", E_FAIL);
-        ComPtr<ID3DBlob> shader;
-        if (!compileShader("DustScreenGuidedPS", "ps_5_0", shader,
-                "renderer.shader.dust-guide", "Cloud frame-generation guide shader",
-                nullptr, "HomeworldModernCloudGuide.hlsl", source.c_str()) ||
-            !presenter.presenterVertexShader || !presenter.rootSignature)
-            return failed("Compile cloud frame-generation guide shader", E_FAIL);
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline = {};
         pipeline.pRootSignature = presenter.rootSignature.Get();
-        pipeline.VS = {presenter.presenterVertexShader->GetBufferPointer(),
-                       presenter.presenterVertexShader->GetBufferSize()};
-        pipeline.PS = {shader->GetBufferPointer(), shader->GetBufferSize()};
         for (auto &target : pipeline.BlendState.RenderTarget)
         {
             target.SrcBlend = target.SrcBlendAlpha = D3D12_BLEND_ONE;
@@ -6040,8 +6163,10 @@ bool ensureCloudFrameGenerationGuidePipeline()
         pipeline.RTVFormats[1] = DXGI_FORMAT_R32G32_FLOAT;
         pipeline.SampleDesc.Count = 1;
         hwWindowsSplashTaskBegin("renderer.pso.dust-guide", "Cloud frame-generation guide pipeline");
-        HRESULT result = presenter.device->CreateGraphicsPipelineState(
-            &pipeline, IID_PPV_ARGS(&presenter.cloudFrameGenerationGuidePipeline));
+        const HRESULT result = createPresenterGraphicsPipeline(pipeline,
+            presenter.cloudFrameGenerationGuidePipeline.ReleaseAndGetAddressOf(),
+            hwmodern::shaders::DustScreenGuidedPS, "DustScreenGuidedPS", "renderer.shader.dust-guide",
+            "Cloud frame-generation guide shader", source.c_str());
         if (FAILED(result)) return failed("CreateGraphicsPipelineState(cloud FG guide)", result);
         hwWindowsSplashTaskComplete("renderer.pso.dust-guide", "Cloud frame-generation guide pipeline ready");
     }
@@ -6622,6 +6747,10 @@ extern "C" int hwModernGraphicsInitialize(void *nativeWindow,
 #endif
     }
     hwmodern::dlaaSetDevice(presenter.device.Get(), presenter.adapter.Get());
+    const auto shaderModel = hwmodern::preferredShaderModel(presenter.device.Get());
+    HW_DIAG_FPRINTF(stderr, "[ModernGraphics] D3D12 shader target: %s.\n",
+        shaderModel == hwmodern::ShaderModel::SM69 ? "6.9" :
+        shaderModel == hwmodern::ShaderModel::SM66 ? "6.6" : "compatibility");
     hwmodern::upscalerSetDevice(presenter.device.Get(), presenter.adapter.Get());
     hwmodern::upscalerSetRequestedMode(requestedAntiAliasingMode);
 
@@ -7110,6 +7239,10 @@ if (benchmark.recording && frame.benchmarkCaptureId == benchmark.id)
 #endif
     presenter.cpuFrameStarted = cpuFrameStarted;
     presenter.cpuFrameTimerActive = !hwDiagnosticsDisabled();
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    if (presenter.cpuFrameTimerActive)
+        renderCpuFrame = {HWRenderCpuFrameSetup, cpuFrameStarted, {}};
+#endif
     presenter.frameCaptured = false;
     presenter.worldFrameCaptured = false;
     presenter.backgroundFrameCaptured = false;
@@ -7117,6 +7250,7 @@ if (benchmark.recording && frame.benchmarkCaptureId == benchmark.id)
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
     hwglBeginFrame(presenter.width, presenter.height, presenter.activeFrameIndex);
 #endif
+    HW_RENDER_CPU_SET(HWRenderCpuLegacyFrame);
 }
 
 extern "C" void hwModernGraphicsSetSensorViewActive(int active)
@@ -8239,6 +8373,10 @@ extern "C" void hwModernGraphicsEndFrame(void)
         return;
     }
     presenter.frameOpen = false;
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    const RenderCpuFrameEnd finishCpuTiming;
+#endif
+    HW_RENDER_CPU_SET(HWRenderCpuD3D12Setup);
     if (!presenter.frameCaptured)
     {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
@@ -8395,6 +8533,7 @@ extern "C" void hwModernGraphicsEndFrame(void)
 #endif
         rayRecordSucceeded=SUCCEEDED(frame.rayCommands->Close());
     });
+    HW_RENDER_CPU_SET(HWRenderCpuRasterReplay);
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
     hwlegacyd3d12::SnapshotCopyTarget nativeCopies[3] = {};
     size_t nativeCopyCount = 0;
@@ -8601,18 +8740,26 @@ extern "C" void hwModernGraphicsEndFrame(void)
             gpuQueryBase + 1u);
 
     // No worker may outlive this frame, including replay/allocation failures.
+    HW_RENDER_CPU_SET(HWRenderCpuRayWorkerWait);
     if (!rayJob.wait() || !rayRecordSucceeded) {
         logFailure("recording ray tracing worker commands",E_FAIL);
         presenter.active=false;presenter.visiblePresenter=false;return;
     }
+    HW_RENDER_CPU_SET(HWRenderCpuSubmitSetup);
     result=presenter.commandList->Close();
     if (FAILED(result)) {logFailure("closing raster commands",result);presenter.active=false;presenter.visiblePresenter=false;return;}
     auto rasterCommandList=presenter.commandList;
     presenter.commandList=frame.postCommands;
     bool postSucceeded=false;
     PresenterConstants constants = {};
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    RenderCpuPostTimes postTimes;
+#endif
     hwmodern::FrameJob postJob(postProcessingWorker,[&] {
     postWorkerId=GetCurrentThreadId();
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    const auto postStarted = performanceClockNow();
+#endif
     auto recordPost=[&]() -> bool {
 #if defined(HW_ENABLE_D3D12_BACKEND)
     if (presenter.worldFrameCaptured) {
@@ -8745,6 +8892,9 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
                 }
             }
 
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+            const auto upscaleStarted = performanceClockNow();
+#endif
             if (rayReconstructionEligibleThisFrame)
             {
                 streamlineActiveThisFrame =
@@ -8776,6 +8926,9 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
                     16.6667f,
                     hwmodern::raytracingHistoryReset() || streamlineCameraReset);
             }
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+            postTimes.upscale = performanceClockNow() - upscaleStarted;
+#endif
             writeGpuTimestamp(8u);
             if (streamlineActiveThisFrame)
                 hwmodern::temporalCaptureRecordResolved(presenter.commandList.Get(), presenter.frameCount + 1,
@@ -8881,6 +9034,9 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
     bool hudlessSceneRendered = false;
 #if defined(HW_ENABLE_D3D12_BACKEND)
     {
+#if HW_ENABLE_DIAGNOSTICS
+        const auto frameGenerationStarted = performanceClockNow();
+#endif
         const int provider = frameGenerationFrameProvider;
         const bool useFsr = provider == HW_MODERN_FRAME_GENERATION_FSR_2X &&
             hwmodern::fsrFrameGenerationAvailable() && !hwmodern::fsrFrameGenerationFailed() &&
@@ -8981,6 +9137,9 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
             }
         }
         if (!useFsr || !frameGenerationInputsReady) hwmodern::fsrFrameGenerationSuspend();
+#if HW_ENABLE_DIAGNOSTICS
+        postTimes.frameGeneration = performanceClockNow() - frameGenerationStarted;
+#endif
     }
 #endif
     if (!hudlessSceneRendered ||
@@ -9011,11 +9170,17 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
     return true;
     };
     postSucceeded=recordPost();
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+     postTimes.total = performanceClockNow() - postStarted;
+#endif
     });
     // SDL/window presentation and simulation see completed audio handle updates.
     // While the game thread joins audio, the post worker can keep recording.
+    HW_RENDER_CPU_SET(HWRenderCpuAudioWorkerWait);
     hwModernGraphicsWaitAudioWork();
+    HW_RENDER_CPU_SET(HWRenderCpuPostWorkerWait);
     const bool postJoined=postJob.wait();
+    HW_RENDER_CPU_SET(HWRenderCpuSubmitSetup);
     presenter.commandList=rasterCommandList;
     if (!postJoined || !postSucceeded) {
         logFailure("recording post processing worker commands",E_FAIL);
@@ -9029,6 +9194,10 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
     }
     ID3D12CommandList *lists[] = {rasterCommandList.Get(),frame.rayCommands.Get(),frame.postCommands.Get()};
     const auto cpuQueueExecuteStarted = performanceClockNow();
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    if (presenter.cpuFrameTimerActive)
+        renderCpuFrame.switchTo(HWRenderCpuPhaseCount, cpuQueueExecuteStarted);
+#endif
     presenter.queue->ExecuteCommandLists(3, lists);
     const auto cpuQueueExecuteFinished = performanceClockNow();
 
@@ -9102,9 +9271,13 @@ if (benchmark.recording)
         presenter.cpuFrameMilliseconds += milliseconds(
             cpuFrameFinished - presenter.cpuFrameStarted);
         presenter.cpuFenceWaitMilliseconds += presenter.cpuFrameFenceWaitMilliseconds;
-        presenter.cpuRecordStageMilliseconds += std::max(0.0, milliseconds(
+        const double cpuRecordStageMs = std::max(0.0, milliseconds(
             cpuQueueExecuteStarted - presenter.cpuFrameStarted) -
             presenter.cpuFrameFenceWaitMilliseconds);
+        presenter.cpuRecordStageMilliseconds += cpuRecordStageMs;
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+        presenter.cpuRenderTimings.add(renderCpuFrame, cpuRecordStageMs, postTimes, dxrRecordMilliseconds);
+#endif
         presenter.cpuQueueExecuteMilliseconds += milliseconds(
             cpuQueueExecuteFinished - cpuQueueExecuteStarted);
         presenter.cpuPresentMilliseconds += milliseconds(
@@ -9183,6 +9356,15 @@ if (benchmark.recording)
             hwmodern::dlaaFrameGenerationActive() ? 1 : 0,
             hwmodern::fsrFrameGenerationActive() ? 1 : 0,
             requestedAntiAliasingMode, hwmodern::upscalerResolvedName());
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+        if (presenter.cpuFrameSamples != 0)
+        {
+            presenter.cpuRenderTimings.log(presenter.frameCount, presenter.cpuFrameSamples,
+                average(presenter.cpuRecordStageMilliseconds, presenter.cpuFrameSamples),
+                average(presenter.cpuFenceWaitMilliseconds, presenter.cpuFrameSamples));
+            presenter.cpuRenderTimings = {};
+        }
+#endif
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
         HW_DIAG_FPRINTF(stderr,
             "[ModernGraphics] CPU frame telemetry (600 frames): native D3D12 "

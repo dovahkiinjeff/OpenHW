@@ -7419,6 +7419,10 @@ Ship *clCreateShip(CommandLayer *comlayer,ShipType shipType,ShipRace shipRace,uw
         return NULL;         // if creator died, too bad for ships inside
     }
 
+    if (singlePlayerGame && playerIndex == universe.curPlayerIndex &&
+        (creator->playerowner != player || (creator->specialFlags2 & SPECIAL_2_CataScriptControlled)))
+        return NULL;
+
     if (universe.players[playerIndex].playerState != PLAYER_ALIVE)
     {
         return NULL;         // if player is not alive, don't allow ship creation
@@ -7432,6 +7436,8 @@ Ship *clCreateShip(CommandLayer *comlayer,ShipType shipType,ShipRace shipRace,uw
     if(!multiPlayerGame && creator->shiptype==CataMothership &&
        shipType>=CataMothershipCommand && shipType<=CATA_LAST_COMPONENT)
     {
+        if (shipType == CataMothershipDockingBay && player->shiptotals[shipType] > 0)
+            return NULL;
         ship=univAddShip(shipType,shipRace,&creator->posinfo.position,player,1);
         gameStatsAddShip(ship,playerIndex);unitCapCreateShip(ship,player);
         cataShipAttachComponent(creator,ship);
@@ -8934,8 +8940,8 @@ processdock:
                         listDeleteNode(curnode);
                         curnode = nextnode;
 
-                        if(!navShipLaunched(comlayer,ship,receiverShip))GroupShip(comlayer,ship,receiverShip);
-
+                        if (!navShipLaunched(comlayer, ship, receiverShip))
+                            GroupShip(comlayer, ship, receiverShip);
                         aiplayerShipLaunchedCallback(ship);
 
                         goto readyfornextnode;

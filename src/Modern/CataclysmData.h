@@ -15,6 +15,7 @@ const void *hwCataDataView(const char *name,int *size);
 const void *hwCataCompatibleShipView(const char *name,int *size);
 float hwCataWeaponDamage(unsigned weaponClass,unsigned armorClass);
 const char *hwCataOriginalText(unsigned originalDataAddress);
+const void *hwCataOriginalExecutableView(size_t *size);
 const char *hwCataLocalizedText(unsigned originalTableAddress,unsigned language);
 /* Whitelisted external audio, resolved inside the owned directory. */
 int hwCataAudioPath(const char *name,char *path,size_t capacity);

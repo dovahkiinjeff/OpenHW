@@ -2,6 +2,7 @@
 #include "../Modern/WindowsInstall.h"
 #include "../Modern/CataclysmData.h"
 #include "CataclysmCampaign.h"
+#include "CataclysmDisguise.h"
 #include "CataclysmKAS.h"
 #include "LiveMapAuthoringPolicy.h"
 #include "ModernUI.h"
@@ -10330,6 +10331,13 @@ void modernUIDrawMenuItem(regionhandle region, bool32 checked, bool32 linked)
         else if(!strcmp(atom->name,"CSM_Waypoints"))caption="WAYPOINTS";
         else if(!strcmp(atom->name,"CSM_Link"))caption="LINK ACOLYTES";
         else if(!strcmp(atom->name,"CSM_Unlink"))caption="UNLINK ACVS";
+        else if(!strcmp(atom->name,"CSM_Mimic"))caption="MIMIC";
+        else if(!strcmp(atom->name,"CSM_Unmimic"))caption="UNMIMIC";
+        else if(!strcmp(atom->name,"CSM_MimicOwn"))caption="MY SHIPS";
+        else if(!strcmp(atom->name,"CSM_MimicEnemy"))caption="ENEMY SHIPS";
+        else if(!strcmp(atom->name,"CSM_MimicAsteroids"))caption="ASTEROIDS";
+        else if(!strcmp(atom->name,"CSM_MimicChoice") && atom->pData)
+            caption=cataDisguiseMenuChoiceName((const CataDisguiseMenuChoice *)atom->pData);
         else if(!strcmp(atom->name,"CSM_RallyPoint"))caption="RALLY POINT";
         else if(!strcmp(atom->name,"CSM_RallyObject"))caption="RALLY OBJECT";
         else if(!strcmp(atom->name,"CSM_ClearRally"))caption="CLEAR RALLY";

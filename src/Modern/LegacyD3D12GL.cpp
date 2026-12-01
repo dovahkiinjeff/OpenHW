@@ -10,6 +10,7 @@
 #include <cfloat>
 #include "TextureDescriptorSlots.h"
 #include "PersistentRasterGeometry.h"
+#include "RasterShaderVariants.h"
 #include "GpuMemoryAllocator.h"
 #include "WindowsSplash.h"
 #include "NativeTextureSampling.h"
@@ -199,6 +200,7 @@ struct ImmutableRasterGeometry {
     hwmodern::PersistentRasterData data;
     ComPtr<ID3D12Resource> vertices, indices;
     size_t vertexCount=0,indexCount=0,charge=0;
+    size_t reducedIndexCount = 0;
     size_t vertexAllocationBytes=0,indexAllocationBytes=0;
     float boundsMin[3]={},boundsMax[3]={};
     unsigned long long lastUse=0;
@@ -214,22 +216,31 @@ struct ImmutableRasterStaging {
         gPersistentGeometryStagingCharge-=charge;
     }
 };
+struct ImmutableRasterRun {
+    unsigned first, count;
+    // Face-normal and vertex-normal geometry for this material run.
+    std::shared_ptr<ImmutableRasterGeometry> geometry[2];
+};
 struct ImmutableMeshRecord {
     HWPersistentMeshSource source{};
-    std::vector<std::pair<unsigned,unsigned>> runs;
-    std::unordered_map<unsigned long long,std::shared_ptr<ImmutableRasterGeometry>> geometry;
+    std::vector<ImmutableRasterRun> runs;
 };
 std::unordered_map<const void *,ImmutableMeshRecord> gImmutableMeshes;
 bool reserveImmutableGeometry(size_t requested) {
     if(requested>kPersistentGeometryBudget)return false;
     while(requested>kPersistentGeometryBudget-gPersistentGeometryCharge) {
-        ImmutableMeshRecord *owner=nullptr;unsigned long long key=0,oldest=~0ull;
-        for(auto &mesh:gImmutableMeshes)for(auto &entry:mesh.second.geometry)
-            if(entry.second.use_count()==1&&entry.second->lastUse<oldest){
-                oldest=entry.second->lastUse;owner=&mesh.second;key=entry.first;
-            }
-        if(!owner)return false;
-        owner->geometry.erase(key);
+        std::shared_ptr<ImmutableRasterGeometry> *candidate = nullptr;
+        unsigned long long oldest = ~0ull;
+        for (auto &mesh : gImmutableMeshes)
+            for (auto &run : mesh.second.runs)
+                for (auto &entry : run.geometry)
+                    if (entry.use_count() == 1 && entry->lastUse < oldest)
+                    {
+                        oldest = entry->lastUse;
+                        candidate = &entry;
+                    }
+        if (!candidate) return false;
+        candidate->reset();
         ++gPersistentGeometryEvictions;
     }
     return true;
@@ -256,6 +267,7 @@ struct RasterCommand
     size_t fixedStateIndex = 0;
     bool effectGuidePerspective = false;
     bool engineTrail = false;
+    bool shipHull = false;
     std::shared_ptr<ImmutableRasterGeometry> immutableGeometry;
     float skyConstants[12] = {};
     unsigned int backgroundProgram = 0, backgroundFlags = 0;
@@ -379,6 +391,9 @@ struct GpuFixedFunctionState
 };
 static_assert((sizeof(GpuFixedFunctionState) & 15u) == 0u,
               "fixed-function GPU state alignment");
+constexpr UINT fixedStateStride = (sizeof(GpuFixedFunctionState) + 255u) & ~255u;
+static_assert(sizeof(GpuFixedFunctionState) + 13u * 16u == fixedStateStride,
+              "padded ship fixed-function buffer layout");
 
 FixedState g;
 std::unordered_map<GLuint, CpuBuffer> gBuffers;
@@ -409,6 +424,16 @@ unsigned int gFrameHeight = 480;
 unsigned int gFrameSlot = 0;
 size_t gSnapshots[4] = {};
 bool gFrameRecording = false;
+bool gShipHullDraw = false;
+
+bool gpuShipIndirectEnabled()
+{
+    static const bool enabled = [] {
+        const char *setting = std::getenv("HW_SHIP_GPU_INDIRECT");
+        return setting && std::strcmp(setting, "1") == 0;
+    }();
+    return enabled;
+}
 bool gDetachedDirty = false;
 bool gFrameGenerationGuidesEnabled = false;
 
@@ -584,7 +609,7 @@ void storeMatrixRows(const Mat4 &matrix, float outRows[16])
             outRows[row * 4 + column] = matrix.m[column * 4 + row];
 }
 
-GpuFixedFunctionState captureGpuFixedFunctionState()
+GpuFixedFunctionState captureGpuFixedFunctionState(const HWShipHullRecording *hull = nullptr)
 {
     GpuFixedFunctionState state = {};
     if (g.engineGlowExponent > 0 || g.lighting) {
@@ -597,9 +622,16 @@ GpuFixedFunctionState captureGpuFixedFunctionState()
                 state.engineNormalRows[row*4+column]=inverse.m[row*4+column];
         }
     }
-    storeMatrixRows(g.modelview, state.modelViewRows);
-    const Mat4 mvp = multiply(g.projection, g.modelview);
-    storeMatrixRows(mvp, state.mvpRows);
+    if (hull)
+    {
+        std::memcpy(state.modelViewRows, hull->modelViewRows, sizeof(state.modelViewRows));
+        std::memcpy(state.mvpRows, hull->mvpRows, sizeof(state.mvpRows));
+    }
+    else
+    {
+        storeMatrixRows(g.modelview, state.modelViewRows);
+        storeMatrixRows(multiply(g.projection, g.modelview), state.mvpRows);
+    }
     std::memcpy(state.materialAmbient, g.materialAmbient, sizeof(state.materialAmbient));
     std::memcpy(state.materialDiffuse, g.materialDiffuse, sizeof(state.materialDiffuse));
     std::memcpy(state.materialEmission, g.materialEmission, sizeof(state.materialEmission));
@@ -612,7 +644,8 @@ GpuFixedFunctionState captureGpuFixedFunctionState()
     state.flags[1] = g.colorMaterial ? 1u : 0u;
     state.flags[2] = static_cast<uint32_t>(g.fogMode);
     state.flags[3] = g.clipPlane0 ? 1u : 0u;
-    for (unsigned int index = 0; index < 8u; ++index)
+    // The hull supplies legacy shade and can only record with GL lighting off.
+    for (unsigned int index = 0; !hull && index < 8u; ++index)
     {
         const LightState &light = g.lights[index];
         if (!light.enabled) continue;
@@ -756,7 +789,8 @@ void appendExpanded(RasterCommand &command, GLenum mode,
 
 void configureDrawCommand(RasterCommand &command,
                           bool verticesArePretransformed,
-                          const HWLegacyShadeState *legacyShade = nullptr)
+                          const HWLegacyShadeState *legacyShade = nullptr,
+                          const HWShipHullRecording *hull = nullptr)
 {
     command.state = g.draw;
     command.engineTrail = g.engineTrail;
@@ -781,7 +815,7 @@ void configureDrawCommand(RasterCommand &command,
         (!verticesArePretransformed && gpuFixedFunctionRuntimeEnabled()) ? 1u : 0u;
     if (command.gpuFixedFunctionEnabled != 0)
     {
-        GpuFixedFunctionState fixedState = captureGpuFixedFunctionState();
+        GpuFixedFunctionState fixedState = captureGpuFixedFunctionState(hull);
         if (legacyShade) fixedState.legacyShade = *legacyShade;
         /* Consecutive texture/material runs often share every fixed-function
            input. Reuse the previous CBV block instead of uploading another
@@ -1214,6 +1248,14 @@ struct PersistentVertexUpload
     UINT64 capacity = 0;
 };
 
+struct ShipIndirectSlot
+{
+    PersistentVertexUpload groups;
+    ComPtr<ID3D12Resource> output;
+    UINT64 capacity = 0;
+    D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+};
+
 struct GpuRenderer
 {
     ComPtr<ID3D12RootSignature> root;
@@ -1257,6 +1299,13 @@ struct GpuRenderer
     PersistentVertexUpload vertexUploads[kFrameSlots];
     PersistentVertexUpload indexUploads[kFrameSlots];
     PersistentVertexUpload fixedStateUploads[kFrameSlots];
+    PersistentVertexUpload shipInstanceUploads[kFrameSlots];
+    ShipIndirectSlot shipIndirectSlots[kFrameSlots];
+    ComPtr<ID3D12RootSignature> shipIndirectRoot;
+    ComPtr<ID3D12PipelineState> shipCullPipeline;
+    ComPtr<ID3D12CommandSignature> shipDrawSignature;
+    bool shipIndirectUnavailable = false;
+    ComPtr<ID3DBlob> shipInstanceVertexShader;
     PersistentVertexUpload backgroundVertexUploads[kFrameSlots];
     PersistentVertexUpload backgroundParameterUploads[kFrameSlots];
     /* Per-flight persistently mapped texture staging arena. Dirty legacy
@@ -1358,7 +1407,7 @@ bool ensureImmutableGpu(ID3D12Device *device,ID3D12GraphicsCommandList *list,
         entry->vertexCount*sizeof(RasterVertex),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
         entry->vertices,entry->vertexAllocationBytes,*entry))return false;
     if(!entry->indices && !uploadImmutableBuffer(device,list,entry->data.indices.data(),
-        entry->indexCount*sizeof(unsigned),D3D12_RESOURCE_STATE_INDEX_BUFFER,
+        (entry->indexCount+entry->reducedIndexCount)*sizeof(unsigned),D3D12_RESOURCE_STATE_INDEX_BUFFER,
         entry->indices,entry->indexAllocationBytes,*entry))return false;
     // GPU/default or exact upload fallback now owns the bytes. Do not retain
     // another 64-byte-per-vertex CPU copy of immutable ship geometry.
@@ -1432,7 +1481,7 @@ cbuffer DrawConstants : register(b0)
 #include "ShipReflectionShader.inc"
 #include "RasterMissionLightingShader.inc"
 R"(
-cbuffer FixedFunctionConstants : register(b1)
+struct FixedFunctionData
 {
     float4 EngineGlowColor;
     float4 EngineGlowParameters;
@@ -1463,6 +1512,12 @@ cbuffer FixedFunctionConstants : register(b1)
     float4 LegacyShadeDock;
     float4 LegacyShadeParameters;
 };
+cbuffer FixedFunctionConstants : register(b1) { FixedFunctionData DrawFixed; };
+StructuredBuffer<FixedFunctionData> ShipFixedStates : register(t12);
+struct PaddedShipState { FixedFunctionData state; float4 padding[13]; };
+StructuredBuffer<PaddedShipState> IndirectShipStates : register(t12);
+StructuredBuffer<uint> VisibleShipInstances : register(t13);
+cbuffer ShipIndirectConstants : register(b4) { uint FirstVisibleShip; };
 struct VSInput
 {
     float4 position : POSITION;
@@ -1482,7 +1537,7 @@ struct PSInput
     float3 glowEye : TEXCOORD3;
     float3 glowNormal : TEXCOORD4;
 };
-PSInput LegacyVS(VSInput input)
+PSInput LegacyVertex(VSInput input, FixedFunctionData fixedState)
 {
     PSInput output;
     output.glowEye = 0;
@@ -1490,20 +1545,20 @@ PSInput LegacyVS(VSInput input)
     if (GpuFixedFunctionEnabled != 0)
     {
         float4 eye = float4(
-            dot(ModelViewRow0, input.position),
-            dot(ModelViewRow1, input.position),
-            dot(ModelViewRow2, input.position),
-            dot(ModelViewRow3, input.position));
-        if (EngineGlowParameters.y > 0.5) {
+            dot(fixedState.ModelViewRow0, input.position),
+            dot(fixedState.ModelViewRow1, input.position),
+            dot(fixedState.ModelViewRow2, input.position),
+            dot(fixedState.ModelViewRow3, input.position));
+        if (fixedState.EngineGlowParameters.y > 0.5) {
             output.glowEye = eye.xyz;
-            output.glowNormal = float3(dot(EngineNormalRow0.xyz,input.normal.xyz),
-                dot(EngineNormalRow1.xyz,input.normal.xyz),dot(EngineNormalRow2.xyz,input.normal.xyz));
+            output.glowNormal = float3(dot(fixedState.EngineNormalRow0.xyz,input.normal.xyz),
+                dot(fixedState.EngineNormalRow1.xyz,input.normal.xyz),dot(fixedState.EngineNormalRow2.xyz,input.normal.xyz));
         }
         float4 glClip = float4(
-            dot(MvpRow0, input.position),
-            dot(MvpRow1, input.position),
-            dot(MvpRow2, input.position),
-            dot(MvpRow3, input.position));
+            dot(fixedState.MvpRow0, input.position),
+            dot(fixedState.MvpRow1, input.position),
+            dot(fixedState.MvpRow2, input.position),
+            dot(fixedState.MvpRow3, input.position));
         output.position = float4(
             glClip.x,
             -glClip.y,
@@ -1513,62 +1568,62 @@ PSInput LegacyVS(VSInput input)
         float4 shaded = input.color;
         if (MissionLightDraw > 0.5) {
             output.glowEye=eye.xyz;
-            output.glowNormal=float3(dot(ModelViewRow0.xyz,input.normal.xyz),dot(ModelViewRow1.xyz,input.normal.xyz),dot(ModelViewRow2.xyz,input.normal.xyz));
-            shaded=LegacyShadeParameters.x>0.5 ? float4(1,1,1,LegacyShadeBase.a) : (FixedFlags.y!=0u ? input.color : MaterialDiffuse);
+            output.glowNormal=float3(dot(fixedState.ModelViewRow0.xyz,input.normal.xyz),dot(fixedState.ModelViewRow1.xyz,input.normal.xyz),dot(fixedState.ModelViewRow2.xyz,input.normal.xyz));
+            shaded=fixedState.LegacyShadeParameters.x>0.5 ? float4(1,1,1,fixedState.LegacyShadeBase.a) : (fixedState.FixedFlags.y!=0u ? input.color : fixedState.MaterialDiffuse);
         }
-        else if (LegacyShadeParameters.x > 0.5)
+        else if (fixedState.LegacyShadeParameters.x > 0.5)
         {
             // Shader.c::shColourSet0, preserving its operation order, upper
             // clamp only, alpha, and docking tint. No normalized-light rewrite.
-            precise float3 lit = LegacyShadeBase.rgb;
+            precise float3 lit = fixedState.LegacyShadeBase.rgb;
             [unroll] for (uint light=0u; light<2u; ++light)
             {
-                if (light >= (uint)LegacyShadeParameters.y) break;
-                precise float n = input.normal.x*LegacyShadeDirection[light].x;
-                n = n + input.normal.y*LegacyShadeDirection[light].y;
-                n = n + input.normal.z*LegacyShadeDirection[light].z;
-                if (n > 0.0) lit = lit + n*LegacyShadeDiffuse[light].rgb;
+                if (light >= (uint)fixedState.LegacyShadeParameters.y) break;
+                precise float n = input.normal.x*fixedState.LegacyShadeDirection[light].x;
+                n = n + input.normal.y*fixedState.LegacyShadeDirection[light].y;
+                n = n + input.normal.z*fixedState.LegacyShadeDirection[light].z;
+                if (n > 0.0) lit = lit + n*fixedState.LegacyShadeDiffuse[light].rgb;
             }
-            if (LegacyShadeDock.w != 0.0)
+            if (fixedState.LegacyShadeDock.w != 0.0)
             {
-                precise float t = min(1.1-LegacyShadeDock.w,1.0);
+                precise float t = min(1.1-fixedState.LegacyShadeDock.w,1.0);
                 lit = lit*t;
-                lit = lit + LegacyShadeDock.w*LegacyShadeDock.rgb;
+                lit = lit + fixedState.LegacyShadeDock.w*fixedState.LegacyShadeDock.rgb;
             }
-            shaded = float4(min(lit,1.0),LegacyShadeBase.a);
+            shaded = float4(min(lit,1.0),fixedState.LegacyShadeBase.a);
         }
-        if (MissionLightDraw < 0.5 && FixedFlags.x != 0u)
+        if (MissionLightDraw < 0.5 && fixedState.FixedFlags.x != 0u)
         {
             float3 normal = float3(
-                dot(ModelViewRow0.xyz, input.normal.xyz),
-                dot(ModelViewRow1.xyz, input.normal.xyz),
-                dot(ModelViewRow2.xyz, input.normal.xyz));
+                dot(fixedState.ModelViewRow0.xyz, input.normal.xyz),
+                dot(fixedState.ModelViewRow1.xyz, input.normal.xyz),
+                dot(fixedState.ModelViewRow2.xyz, input.normal.xyz));
             float normalLength2 = dot(normal, normal);
             if (normalLength2 > 0.000000000001)
                 normal *= rsqrt(normalLength2);
             else
                 normal = 0.0;
-            float4 diffuseMaterial = FixedFlags.y != 0u ?
-                input.color : MaterialDiffuse;
-            float3 rgb = MaterialEmission.rgb +
-                MaterialAmbient.rgb * LightModelAmbient.rgb;
+            float4 diffuseMaterial = fixedState.FixedFlags.y != 0u ?
+                input.color : fixedState.MaterialDiffuse;
+            float3 rgb = fixedState.MaterialEmission.rgb +
+                fixedState.MaterialAmbient.rgb * fixedState.LightModelAmbient.rgb;
             [unroll]
             for (uint lightIndex = 0u; lightIndex < 8u; ++lightIndex)
             {
-                if (LightAmbient[lightIndex].w < 0.5) continue;
+                if (fixedState.LightAmbient[lightIndex].w < 0.5) continue;
                 float3 direction;
-                if (abs(LightPosition[lightIndex].w) < 0.000001)
-                    direction = LightPosition[lightIndex].xyz;
+                if (abs(fixedState.LightPosition[lightIndex].w) < 0.000001)
+                    direction = fixedState.LightPosition[lightIndex].xyz;
                 else
-                    direction = LightPosition[lightIndex].xyz - eye.xyz;
+                    direction = fixedState.LightPosition[lightIndex].xyz - eye.xyz;
                 float directionLength2 = dot(direction, direction);
                 if (directionLength2 > 0.000000000001)
                     direction *= rsqrt(directionLength2);
                 else
                     direction = 0.0;
                 float ndotl = max(0.0, dot(normal, direction));
-                rgb += MaterialAmbient.rgb * LightAmbient[lightIndex].rgb +
-                    diffuseMaterial.rgb * LightDiffuse[lightIndex].rgb * ndotl;
+                rgb += fixedState.MaterialAmbient.rgb * fixedState.LightAmbient[lightIndex].rgb +
+                    diffuseMaterial.rgb * fixedState.LightDiffuse[lightIndex].rgb * ndotl;
             }
             shaded = float4(saturate(rgb), diffuseMaterial.a);
         }
@@ -1578,20 +1633,20 @@ PSInput LegacyVS(VSInput input)
         {
             float distanceToEye = abs(eye.z);
             float fogFactor = 1.0;
-            if (FixedFlags.z == 0x0801u) // GL_EXP2
+            if (fixedState.FixedFlags.z == 0x0801u) // GL_EXP2
             {
-                float term = FogParameters.x * distanceToEye;
+                float term = fixedState.FogParameters.x * distanceToEye;
                 fogFactor = exp(-(term * term));
             }
-            else if (FixedFlags.z == 0x2601u) // GL_LINEAR
+            else if (fixedState.FixedFlags.z == 0x2601u) // GL_LINEAR
             {
-                float denominator = FogParameters.z - FogParameters.y;
+                float denominator = fixedState.FogParameters.z - fixedState.FogParameters.y;
                 fogFactor = abs(denominator) > 0.000001 ?
-                    (FogParameters.z - distanceToEye) / denominator : 1.0;
+                    (fixedState.FogParameters.z - distanceToEye) / denominator : 1.0;
             }
             else // GL_EXP/default
             {
-                fogFactor = exp(-FogParameters.x * distanceToEye);
+                fogFactor = exp(-fixedState.FogParameters.x * distanceToEye);
             }
             output.fog = saturate(fogFactor);
         }
@@ -1599,7 +1654,7 @@ PSInput LegacyVS(VSInput input)
         {
             output.fog = 1.0;
         }
-        output.clip = FixedFlags.w != 0u ? dot(ClipEquationEye, eye) : 1.0;
+        output.clip = fixedState.FixedFlags.w != 0u ? dot(fixedState.ClipEquationEye, eye) : 1.0;
     }
     else
     {
@@ -1610,6 +1665,19 @@ PSInput LegacyVS(VSInput input)
     }
     output.uv = input.uv;
     return output;
+}
+PSInput LegacyVS(VSInput input)
+{
+    return LegacyVertex(input, DrawFixed);
+}
+
+PSInput LegacyShipInstanceVS(VSInput input, uint instanceId : SV_InstanceID)
+{
+    return LegacyVertex(input, ShipFixedStates[instanceId]);
+}
+PSInput LegacyShipIndirectVS(VSInput input, uint instanceId : SV_InstanceID)
+{
+    return LegacyVertex(input, IndirectShipStates[VisibleShipInstances[FirstVisibleShip + instanceId]].state);
 }
 bool AlphaPass(float a)
 {
@@ -1628,13 +1696,13 @@ bool AlphaPass(float a)
 float4 LegacyPS(PSInput input) : SV_Target
 {
     float4 result = input.color;
-    if (GpuFixedFunctionEnabled != 0 && EngineGlowParameters.y > 0.5) {
+    if (GpuFixedFunctionEnabled != 0 && DrawFixed.EngineGlowParameters.y > 0.5) {
         // Evaluate the legacy angular glow continuously per pixel, not from
         // quantized vertex colors. Preserve its color/opacity/exponent policy.
         float3 n = input.glowNormal * rsqrt(max(dot(input.glowNormal,input.glowNormal),1e-12));
         float3 v = input.glowEye * rsqrt(max(dot(input.glowEye,input.glowEye),1e-12));
-        float glow = pow(saturate(abs(dot(n,v))),EngineGlowParameters.x);
-        result = EngineGlowColor;
+        float glow = pow(saturate(abs(dot(n,v))),DrawFixed.EngineGlowParameters.x);
+        result = DrawFixed.EngineGlowColor;
         result.g *= min(glow,0.92);
         result.a *= glow;
     }
@@ -1656,7 +1724,7 @@ float4 LegacyPS(PSInput input) : SV_Target
     float3 emission=(MissionEmissionFlags&1u)!=0 ? MissionEmission.Sample(LegacySampler,input.uv).rgb*MissionEmissionGain : 0;
     if(EngineBlend>=0){float3 idleEmission=(MissionEmissionFlags&2u)!=0 ? MissionIdleEmission.Sample(LegacySampler,input.uv).rgb*MissionIdleEmissionGain : 0;
         emission=lerp(idleEmission,emission,saturate(EngineBlend));}
-    result.rgb=MissionShade(result.rgb,input.glowEye,input.glowNormal,emission,input.uv,EngineBlend)+MaterialEmission.rgb;
+    result.rgb=MissionShade(result.rgb,input.glowEye,input.glowNormal,emission,input.uv,EngineBlend)+DrawFixed.MaterialEmission.rgb;
 #endif
 #if !HW_MISSION_LIGHTING || HW_MISSION_ALPHA_TEST
     // Keep derivatives valid for the comparison-filtered shadow before
@@ -2079,7 +2147,8 @@ bool ensureTextureGpu(ID3D12Device *device, ID3D12GraphicsCommandList *list,
     return true;
 }
 
-PipelineKey makePipelineKey(const RasterCommand &command, bool effectGuide = false, bool shadow = false, bool mission = false)
+PipelineKey makePipelineKey(const RasterCommand &command, bool effectGuide = false, bool shadow = false,
+                            bool mission = false, bool instanced = false, bool indirect = false)
 {
     uint64_t bits = 0;
     if(shadow){
@@ -2101,29 +2170,21 @@ PipelineKey makePipelineKey(const RasterCommand &command, bool effectGuide = fal
     bits |= static_cast<uint64_t>(shadow ? 1u : 0u) << 10;
     bits |= static_cast<uint64_t>(mission ? 1u : 0u) << 11;
     bits |= static_cast<uint64_t>(mission && command.state.alphaTest ? 1u : 0u) << 3;
+    bits |= static_cast<uint64_t>(instanced) << 60;
+    bits |= static_cast<uint64_t>(indirect) << 61;
     return {bits};
 }
 
 ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &command,
-                                bool effectGuide = false, bool shadow = false, bool mission = false)
+                                bool effectGuide = false, bool shadow = false, bool mission = false,
+                                bool instanced = false, bool indirect = false)
 {
-    const PipelineKey key = makePipelineKey(command, effectGuide, shadow, mission);
+    const PipelineKey key = makePipelineKey(command, effectGuide, shadow, mission, instanced, indirect);
     auto found = r.pipelines.find(key);
     if (found != r.pipelines.end()) return found->second.Get();
 
-    if (!r.legacyVertexShader) {
-        if (!compile("LegacyVS", "vs_5_0", r.legacyVertexShader)) return nullptr;
-        ++r.legacyShaderCompilations;
-    }
-    if (!r.legacyPixelShader) {
-        if (!compile("LegacyPS", "ps_5_0", r.legacyPixelShader)) return nullptr;
-        ++r.legacyShaderCompilations;
-    }
-    if (effectGuide && !r.effectGuidePixelShader &&
-        !compile("LegacyEffectPS", "ps_5_0", r.effectGuidePixelShader)) return nullptr;
     const unsigned missionAlpha=command.state.alphaTest?1u:0u;
-    if (mission && !r.missionPixelShaders[missionAlpha] &&
-        !compile("LegacyPS", "ps_5_0", r.missionPixelShaders[missionAlpha], true, missionAlpha!=0)) return nullptr;
+    const bool cutout = command.state.alphaTest && command.state.texture2D;
     D3D12_INPUT_ELEMENT_DESC elements[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
          static_cast<UINT>(offsetof(RasterVertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
@@ -2140,9 +2201,6 @@ ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &comm
     };
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
     desc.pRootSignature = r.root.Get();
-    desc.VS = {r.legacyVertexShader->GetBufferPointer(), r.legacyVertexShader->GetBufferSize()};
-    ID3DBlob *pixelShader = mission ? r.missionPixelShaders[missionAlpha].Get() : (effectGuide ? r.effectGuidePixelShader.Get() : r.legacyPixelShader.Get());
-    desc.PS = {pixelShader->GetBufferPointer(), pixelShader->GetBufferSize()};
     desc.InputLayout = {elements, static_cast<UINT>(_countof(elements))};
     desc.SampleMask = UINT_MAX;
     desc.PrimitiveTopologyType = command.topologyType;
@@ -2220,11 +2278,6 @@ ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &comm
     desc.DepthStencilState.StencilEnable = FALSE;
 
     if(shadow) {
-        if(!r.missionShadowVS && !compile("MissionShadowVS","vs_5_0",r.missionShadowVS)) return nullptr;
-        const bool cutout=command.state.alphaTest && command.state.texture2D;
-        if(cutout && !r.missionShadowPS && !compile("MissionShadowPS","ps_5_0",r.missionShadowPS)) return nullptr;
-        desc.VS={r.missionShadowVS->GetBufferPointer(),r.missionShadowVS->GetBufferSize()};
-        desc.PS=cutout ? D3D12_SHADER_BYTECODE{r.missionShadowPS->GetBufferPointer(),r.missionShadowPS->GetBufferSize()} : D3D12_SHADER_BYTECODE{};
         desc.NumRenderTargets=0;desc.RTVFormats[0]=DXGI_FORMAT_UNKNOWN;
         desc.DepthStencilState.DepthEnable=TRUE;desc.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;
         desc.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS_EQUAL;
@@ -2234,7 +2287,42 @@ ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &comm
     ComPtr<ID3D12PipelineState> pso;
     if (hwWindowsSplashIsActive())
         hwWindowsSplashUpdate("Creating native render-state pipeline");
-    if (FAILED(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(pso.GetAddressOf()))))
+    using namespace hwmodern::shaders;
+    const auto &vs = shadow ? MissionShadowVS : indirect ? LegacyShipIndirectVS :
+        instanced ? LegacyShipInstanceVS : LegacyVS;
+    const auto &ps = shadow ? MissionShadowPS : mission ? (missionAlpha ? LitCutoutPS : LitOpaquePS) :
+        effectGuide ? LegacyEffectPS : LegacyPS;
+    const bool needsPixelShader = !shadow || cutout;
+    const HRESULT result = hwmodern::tryShaderModels(device, [&](hwmodern::ShaderModel model) {
+        if (model == hwmodern::ShaderModel::Compatibility)
+        {
+            if (indirect) return E_FAIL;
+            auto &vertex = shadow ? r.missionShadowVS : instanced ? r.shipInstanceVertexShader : r.legacyVertexShader;
+            if (!vertex)
+            {
+                const char *entry = shadow ? "MissionShadowVS" : instanced ? "LegacyShipInstanceVS" : "LegacyVS";
+                if (!compile(entry, "vs_5_0", vertex)) return E_FAIL;
+                if (!shadow && !instanced) ++r.legacyShaderCompilations;
+            }
+            desc.VS = hwmodern::shaderBytecode(vertex.Get());
+            auto &pixel = shadow ? r.missionShadowPS : mission ? r.missionPixelShaders[missionAlpha] :
+                effectGuide ? r.effectGuidePixelShader : r.legacyPixelShader;
+            if (needsPixelShader && !pixel)
+            {
+                const char *entry = shadow ? "MissionShadowPS" : effectGuide ? "LegacyEffectPS" : "LegacyPS";
+                if (!compile(entry, "ps_5_0", pixel, mission && !shadow, missionAlpha != 0)) return E_FAIL;
+                if (!shadow && !mission && !effectGuide) ++r.legacyShaderCompilations;
+            }
+            desc.PS = needsPixelShader ? hwmodern::shaderBytecode(pixel.Get()) : D3D12_SHADER_BYTECODE{};
+        }
+        else
+        {
+            desc.VS = vs.get(model);
+            desc.PS = needsPixelShader ? ps.get(model) : D3D12_SHADER_BYTECODE{};
+        }
+        return device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(pso.ReleaseAndGetAddressOf()));
+    });
+    if (FAILED(result))
         return nullptr;
     ID3D12PipelineState *raw = pso.Get();
     r.pipelines.emplace(key, std::move(pso));
@@ -2247,15 +2335,8 @@ ID3D12PipelineState *missionSkyPipelineFor(ID3D12Device *device)
     if (hwWindowsSplashIsActive())
         hwWindowsSplashUpdate("Creating optional mission sky pipeline");
 
-    ComPtr<ID3DBlob> vs, ps;
-    if (!compileMissionSky("MissionSkyVS", "vs_5_0", vs) ||
-        !compileMissionSky("MissionSkyPS", "ps_5_0", ps))
-        return nullptr;
-
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
     desc.pRootSignature = r.root.Get();
-    desc.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
-    desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
     desc.InputLayout = {nullptr, 0};
     desc.SampleMask = UINT_MAX;
     desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -2299,8 +2380,23 @@ ID3D12PipelineState *missionSkyPipelineFor(ID3D12Device *device)
     desc.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
     desc.DepthStencilState.BackFace = desc.DepthStencilState.FrontFace;
 
-    if (FAILED(device->CreateGraphicsPipelineState(
-            &desc, IID_PPV_ARGS(r.missionSkyPipeline.GetAddressOf()))))
+    const HRESULT result = hwmodern::tryShaderModels(device, [&](hwmodern::ShaderModel model) {
+        ComPtr<ID3DBlob> vs, ps;
+        if (model == hwmodern::ShaderModel::Compatibility)
+        {
+            if (!compileMissionSky("MissionSkyVS", "vs_5_0", vs) ||
+                !compileMissionSky("MissionSkyPS", "ps_5_0", ps)) return E_FAIL;
+            desc.VS = hwmodern::shaderBytecode(vs.Get());
+            desc.PS = hwmodern::shaderBytecode(ps.Get());
+        }
+        else
+        {
+            desc.VS = hwmodern::shaders::MissionSkyVS.get(model);
+            desc.PS = hwmodern::shaders::MissionSkyPS.get(model);
+        }
+        return device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(r.missionSkyPipeline.ReleaseAndGetAddressOf()));
+    });
+    if (FAILED(result))
         return nullptr;
     return r.missionSkyPipeline.Get();
 }
@@ -2387,7 +2483,7 @@ struct RasterReplayBindings {
     D3D12_VIEWPORT viewport={}; D3D12_RECT scissor={};
     D3D12_GPU_DESCRIPTOR_HANDLE tables[5]={};
     DrawConstants constants={};
-    D3D12_GPU_VIRTUAL_ADDRESS fixedState=0;
+    D3D12_GPU_VIRTUAL_ADDRESS fixedState=0, shipStates=0, visibleShips=0;
     std::array<unsigned,2> selection={};
     D3D12_PRIMITIVE_TOPOLOGY topology=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
     D3D12_VERTEX_BUFFER_VIEW vertices={}; D3D12_INDEX_BUFFER_VIEW indices={};
@@ -2410,6 +2506,8 @@ struct RasterReplayBindings {
     void setTopology(D3D12_PRIMITIVE_TOPOLOGY next){if(changed(1u<<11,topology,next))list->IASetPrimitiveTopology(next);}
     void setVertices(const D3D12_VERTEX_BUFFER_VIEW& next){if(changed(1u<<12,vertices,next))list->IASetVertexBuffers(0,1,&next);}
     void setIndices(const D3D12_INDEX_BUFFER_VIEW& next){if(changed(1u<<13,indices,next))list->IASetIndexBuffer(next.BufferLocation?&next:nullptr);}
+    void setShipStates(D3D12_GPU_VIRTUAL_ADDRESS next){if(changed(1u<<14,shipStates,next))list->SetGraphicsRootShaderResourceView(18,next);}
+    void setVisibleShips(D3D12_GPU_VIRTUAL_ADDRESS next){if(changed(1u<<15,visibleShips,next))list->SetGraphicsRootShaderResourceView(20,next);}
 };
 
 } // namespace
@@ -2468,7 +2566,7 @@ bool initialize(ID3D12Device *device, unsigned int width, unsigned int height)
     ranges[1].NumDescriptors = 1;
     ranges[1].BaseShaderRegister = 0;
     ranges[2]=ranges[0]; ranges[2].BaseShaderRegister=1;
-    D3D12_ROOT_PARAMETER params[18] = {};
+    D3D12_ROOT_PARAMETER params[21] = {};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     params[0].DescriptorTable.NumDescriptorRanges = 1;
     params[0].DescriptorTable.pDescriptorRanges = &ranges[0];
@@ -2511,7 +2609,16 @@ bool initialize(ID3D12Device *device, unsigned int width, unsigned int height)
         ranges[6+i]=ranges[0]; ranges[6+i].BaseShaderRegister=7+i;
         params[13+i]=params[10]; params[13+i].DescriptorTable.pDescriptorRanges=&ranges[6+i];
     }
-    rootDesc.NumParameters = 18;
+    params[18].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    params[18].Descriptor.ShaderRegister = 12;
+    params[18].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    params[19].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[19].Constants = {4, 0, 1};
+    params[19].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    params[20].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    params[20].Descriptor.ShaderRegister = 13;
+    params[20].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    rootDesc.NumParameters = _countof(params);
     rootDesc.pParameters = params;
     D3D12_STATIC_SAMPLER_DESC shadowSampler={};
     shadowSampler.Filter=D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
@@ -2538,12 +2645,16 @@ bool initialize(ID3D12Device *device, unsigned int width, unsigned int height)
     r.ready = createDepth(device, width, height);
     if (r.ready)
     {
+        r.shipIndirectUnavailable = !gpuShipIndirectEnabled() ||
+            hwmodern::preferredShaderModel(device) == hwmodern::ShaderModel::Compatibility;
         hwWindowsSplashTaskComplete("renderer.raster.resources", "Native descriptors and depth target ready");
         HW_DIAG_FPRINTF(stderr, "[NativeRaster] D3D12 fixed-function compatibility rasterizer initialized; OpenGL is not used.\n");
         HW_DIAG_FPRINTF(stderr,
             "[NativeRaster] GPU fixed-function vertex processing %s "
             "(set HW_NATIVE_GPU_FIXED_FUNCTION=0 for CPU parity fallback).\n",
             gpuFixedFunctionRuntimeEnabled() ? "ACTIVE" : "DISABLED");
+        HW_DIAG_FPRINTF(stderr, "[NativeRaster] GPU-driven ship culling and LOD %s.\n",
+            r.shipIndirectUnavailable ? "DISABLED (direct raster batching)" : "ENABLED");
         HW_DIAG_FPRINTF(stderr, "[NativeRaster] EXPERIMENTAL parity: framebuffer screenshot readback, FBO paths, line stipple/width, point-size fidelity, and generated texture mip chains are not complete yet.\n");
     }
     return r.ready;
@@ -2553,7 +2664,10 @@ void shutdown()
 {
     clearMissionEmission();
     if(r.missionShadowSlot)gTextureDescriptorSlots.retire(r.missionShadowSlot);
-    for (auto &mesh:gImmutableMeshes) mesh.second.geometry.clear();
+    for (auto &mesh : gImmutableMeshes)
+        for (auto &run : mesh.second.runs)
+            for (auto &entry : run.geometry)
+                entry.reset();
     for (unsigned int slot = 0; slot < kFrameSlots; ++slot)
     {
         if (r.vertexUploads[slot].resource && r.vertexUploads[slot].mapped)
@@ -2565,6 +2679,13 @@ void shutdown()
         if (r.fixedStateUploads[slot].resource && r.fixedStateUploads[slot].mapped)
             r.fixedStateUploads[slot].resource->Unmap(0, nullptr);
         r.fixedStateUploads[slot].mapped = nullptr;
+        if (r.shipInstanceUploads[slot].resource && r.shipInstanceUploads[slot].mapped)
+            r.shipInstanceUploads[slot].resource->Unmap(0, nullptr);
+        r.shipInstanceUploads[slot].mapped = nullptr;
+        auto &indirectGroups = r.shipIndirectSlots[slot].groups;
+        if (indirectGroups.resource && indirectGroups.mapped)
+            indirectGroups.resource->Unmap(0, nullptr);
+        indirectGroups.mapped = nullptr;
         if(r.missionLightingUploads[slot].resource && r.missionLightingUploads[slot].mapped)r.missionLightingUploads[slot].resource->Unmap(0,nullptr);
         r.missionLightingUploads[slot].mapped=nullptr;
         if(r.missionIndexUploads[slot].resource && r.missionIndexUploads[slot].mapped)r.missionIndexUploads[slot].resource->Unmap(0,nullptr);
@@ -2621,6 +2742,7 @@ RasterCacheStats cacheStats()
 
 #include "RasterMissionEmission.inc"
 #include "RasterMissionLighting.inc"
+#include "ShipRasterBatches.inc"
 
 bool renderFrameSnapshots(ID3D12Device *device,
                           ID3D12GraphicsCommandList *list,
@@ -2761,8 +2883,6 @@ bool renderFrameSnapshots(ID3D12Device *device,
         std::memcpy(indexUpload.mapped, gFrameIndices.data(),
                     static_cast<size_t>(totalIndexBytes));
 
-    const UINT64 fixedStateStride =
-        (sizeof(GpuFixedFunctionState) + 255ull) & ~255ull;
     const UINT64 totalFixedStateBytes =
         static_cast<UINT64>(gFrameFixedStates.size()) * fixedStateStride;
     PersistentVertexUpload &fixedStateUpload =
@@ -2800,6 +2920,8 @@ bool renderFrameSnapshots(ID3D12Device *device,
     if(!missionJob.wait() || !ensureTextureGpu(device,list,texture(0)))return false;
     prepareMissionEmissionResidency(device,finalCommandCount);
     if(!prepareMissionLighting(device,list,finalCommandCount,rtv,dsv))return false;
+    const auto fixedStatesGpu = fixedStateUpload.resource ? fixedStateUpload.resource->GetGPUVirtualAddress() : 0;
+    const auto preparedShips = prepareShipRasterBatches(device, list, fixedStatesGpu, finalCommandCount, copies, copyCount);
     RasterReplayBindings replayBindings(list);
     auto copySnapshotsAt = [&](size_t processedCommands)
     {
@@ -2847,6 +2969,12 @@ bool renderFrameSnapshots(ID3D12Device *device,
     copySnapshotsAt(0);
     for (size_t index = 0; index < finalCommandCount; ++index)
     {
+        const auto *shipBatch = preparedShips.instances || preparedShips.indirect ? &shipRasterBatches[index] : nullptr;
+        if (shipBatch && shipBatch->moved)
+        {
+            copySnapshotsAt(index + 1);
+            continue;
+        }
         const RasterCommand &command = gCommands[index];
         // Custom sky/background PSOs and UI use their original single target.
         if (command.type != RasterCommand::Draw) {
@@ -2924,7 +3052,10 @@ bool renderFrameSnapshots(ID3D12Device *device,
         {
             bool effectGuide = captureEffects && !r.effectDepthFailed && isEffectGuideDraw(command, index, worldEnd);
             const bool missionDraw = missionLightingEnabled && missionCaster(command);
-            ID3D12PipelineState *pso = pipelineFor(device, command, effectGuide, false, missionDraw);
+            const bool indirect = preparedShips.indirect && shipBatch && shipBatch->indirectPipeline;
+            ID3D12PipelineState *pso = indirect ? shipBatch->indirectPipeline :
+                shipBatch && shipBatch->instanceCount ? shipBatch->pipeline :
+                pipelineFor(device, command, effectGuide, false, missionDraw);
             if (!pso && effectGuide)
             {
                 // Optional guidance must never prevent an ordinary color draw.
@@ -3012,10 +3143,36 @@ bool renderFrameSnapshots(ID3D12Device *device,
                         D3D12_VERTEX_BUFFER_VIEW view={};view.BufferLocation=entry->vertices->GetGPUVirtualAddress();
                         view.SizeInBytes=static_cast<UINT>(bytes);view.StrideInBytes=sizeof(RasterVertex);
                         D3D12_INDEX_BUFFER_VIEW indices={};indices.BufferLocation=entry->indices->GetGPUVirtualAddress();
-                        indices.SizeInBytes=static_cast<UINT>(entry->indexCount*sizeof(unsigned));indices.Format=DXGI_FORMAT_R32_UINT;
+                        indices.SizeInBytes=static_cast<UINT>((entry->indexCount +
+                            (indirect ? entry->reducedIndexCount : 0)) * sizeof(unsigned));
+                        indices.Format=DXGI_FORMAT_R32_UINT;
                         replayBindings.setVertices(view);replayBindings.setIndices(indices);
                         replayBindings.setTopology(command.topology);
-                        list->DrawIndexedInstanced(static_cast<UINT>(entry->indexCount),1,0,0,0);
+                        UINT instances = 1;
+                        if (shipBatch && shipBatch->instanceCount)
+                        {
+                            instances = shipBatch->instanceCount;
+                            ++lastShipRasterBatches.draws;
+                            lastShipRasterBatches.instances += instances;
+                        }
+                        if (indirect)
+                        {
+                            replayBindings.setShipStates(fixedStatesGpu);
+                            replayBindings.setVisibleShips(
+                                preparedShips.indirect->GetGPUVirtualAddress() + preparedShips.visibleOffset);
+                            list->ExecuteIndirect(r.shipDrawSignature.Get(), instances,
+                                preparedShips.indirect, UINT64(shipBatch->firstInstance) * sizeof(ShipIndirectDraw),
+                                preparedShips.indirect, preparedShips.countsOffset + UINT64(shipBatch->indirectGroup) * 4);
+                            ++lastShipRasterBatches.indirectCalls;
+                            lastShipRasterBatches.indirectCandidates += instances;
+                        }
+                        else
+                        {
+                            if (shipBatch && shipBatch->instanceCount)
+                                replayBindings.setShipStates(preparedShips.instances +
+                                    UINT64(shipBatch->firstInstance) * sizeof(GpuFixedFunctionState));
+                            list->DrawIndexedInstanced(static_cast<UINT>(entry->indexCount), instances, 0, 0, 0);
+                        }
                     }
                     else if (vertexUpload.resource && bytes > 0)
                     {
@@ -3085,9 +3242,15 @@ bool renderFrameSnapshots(ID3D12Device *device,
     static unsigned long long telemetryTextureArenaGrowths = 0;
     static unsigned long long telemetryPersistentDraws = 0, telemetryPersistentTriangles = 0;
     static unsigned long long telemetryPersistentUploadBytes = 0;
+    static unsigned long long telemetryShipBatches = 0, telemetryShipInstances = 0;
+    static unsigned long long telemetryIndirectCalls = 0, telemetryIndirectCandidates = 0;
     telemetryCpuMs += std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - cpuStarted).count();
-    telemetryDraws += drawCommands;
+    telemetryDraws += drawCommands + lastShipRasterBatches.draws - lastShipRasterBatches.instances;
+    telemetryShipBatches += lastShipRasterBatches.draws;
+    telemetryShipInstances += lastShipRasterBatches.instances;
+    telemetryIndirectCalls += lastShipRasterBatches.indirectCalls;
+    telemetryIndirectCandidates += lastShipRasterBatches.indirectCandidates;
     telemetryVertices += totalVertices;
     telemetryBytes += totalVertexBytes;
     telemetryIndexBytes += totalIndexBytes;
@@ -3113,7 +3276,9 @@ bool renderFrameSnapshots(ID3D12Device *device,
             "%.2f snapshot copies/frame, %.1f persistent draws/frame, "
             "%.0f persistent triangles/frame, %.3f MiB persistent upload/frame, "
             "%.2f MiB bounded geometry charge (%.2f MiB fenced staging), "
-            "%llu cache evictions, %llu admission denials.\n",
+            "%llu cache evictions, %llu admission denials, "
+            "%.1f ship batches/frame, %.1f batched hull parts/frame, "
+            "%.1f ship ExecuteIndirect calls/frame for %.1f hull candidates/frame.\n",
             telemetryFrames,
             telemetryCpuMs / divisor,
             static_cast<double>(telemetryDraws) / divisor,
@@ -3136,8 +3301,14 @@ bool renderFrameSnapshots(ID3D12Device *device,
             static_cast<double>(telemetryPersistentUploadBytes) / divisor / (1024.0*1024.0),
             static_cast<double>(gPersistentGeometryCharge) / (1024.0*1024.0),
             static_cast<double>(gPersistentGeometryStagingCharge) / (1024.0*1024.0),
-            gPersistentGeometryEvictions,gPersistentGeometryAdmissionDenials);
+            gPersistentGeometryEvictions,gPersistentGeometryAdmissionDenials,
+            static_cast<double>(telemetryShipBatches) / divisor,
+            static_cast<double>(telemetryShipInstances) / divisor,
+            static_cast<double>(telemetryIndirectCalls) / divisor,
+            static_cast<double>(telemetryIndirectCandidates) / divisor);
         telemetryFrames = 0;
+        telemetryShipBatches = telemetryShipInstances = 0;
+        telemetryIndirectCalls = telemetryIndirectCandidates = 0;
         telemetryCpuMs = 0.0;
         telemetryDraws = telemetryVertices = telemetryBytes = telemetryCopies = 0;
         telemetryIndexBytes = 0;
@@ -3204,7 +3375,7 @@ extern "C" void hwglRegisterImmutableMesh(const HWPersistentMeshSource *source) 
             unsigned end=first+1;
             while(end<source->polygonCount&&material==hwmodern::persistentRead<unsigned short>(
                 source->polygons,size_t(end)*source->polygonStride+source->materialOffset))++end;
-            record.runs.push_back({first,end-first});first=end;
+            record.runs.push_back({first,end-first,{}});first=end;
         }
         gImmutableMeshes.emplace(source->identity,std::move(record));
     } catch(const std::bad_alloc &) {} // Immediate path remains authoritative.
@@ -3213,48 +3384,170 @@ extern "C" int hwglCanDrawImmutableMesh(const void *identity) {
     return !hwlegacyd3d11::active() && gpuFixedFunctionRuntimeEnabled() &&
         !g.lighting && g.engineGlowExponent<=0 && gImmutableMeshes.count(identity)!=0;
 }
-extern "C" unsigned hwglDrawImmutableMesh(const void *identity,unsigned first,
-    unsigned mode,const HWLegacyShadeState *shade) {
-    if(hwlegacyd3d11::active()||!gpuFixedFunctionRuntimeEnabled()||!shade||
-       shade->parameters[0]!=1||shade->parameters[1]<0||shade->parameters[1]>2||
-       g.lighting||g.engineGlowExponent>0||(mode!=1&&mode!=3))return 0;
-    auto found=gImmutableMeshes.find(identity);if(found==gImmutableMeshes.end())return 0;
-    auto &mesh=found->second;
-    auto run=std::lower_bound(mesh.runs.begin(),mesh.runs.end(),first,
-        [](const std::pair<unsigned,unsigned> &a,unsigned b){return a.first<b;});
-    if(run==mesh.runs.end()||run->first!=first)return 0;
-    const unsigned long long key=static_cast<unsigned long long>(first)*4u+mode;
-    std::shared_ptr<ImmutableRasterGeometry> entry;
-    auto cached=mesh.geometry.find(key);
+extern "C" int hwglSetShipHullDraw(int enable)
+{
+    static const bool batching = [] {
+        const char *setting = std::getenv("HW_SHIP_INSTANCING");
+        return !setting || std::strcmp(setting, "0") != 0;
+    }();
+    const bool previous = gShipHullDraw;
+    gShipHullDraw = enable && batching && gFrameRecording && g.draw.worldScene &&
+                    !hwlegacyd3d11::active() && gpuFixedFunctionRuntimeEnabled();
+    return previous;
+}
+extern "C" int hwglShipHullDrawActive(void)
+{
+    return gShipHullDraw;
+}
+static ImmutableMeshRecord *prepareShipHullGeometry(const HWPersistentMeshSource *source)
+{
+    if (!gShipHullDraw || !source || g.lighting || g.engineGlowExponent > 0)
+        return nullptr;
+    auto found = gImmutableMeshes.find(source->identity);
+    if (found == gImmutableMeshes.end())
+    {
+        hwglRegisterImmutableMesh(source);
+        found = gImmutableMeshes.find(source->identity);
+        if (found == gImmutableMeshes.end())
+            return nullptr;
+    }
+    const auto &existing = found->second.source;
+    if (existing.vertices != source->vertices || existing.normals != source->normals ||
+        existing.vertexCount != source->vertexCount || existing.normalCount != source->normalCount ||
+        existing.polygonCount != source->polygonCount)
+        return nullptr;
+    return &found->second;
+}
+
+extern "C" int hwglPrepareShipHullGeometry(const HWPersistentMeshSource *source)
+{
+    return prepareShipHullGeometry(source) != nullptr;
+}
+
+extern "C" int hwglBeginShipHullRecording(const HWPersistentMeshSource *source,
+    HWShipHullRecording *recording)
+{
+    static const bool enabled = [] {
+        const char *setting = std::getenv("HW_FAST_SHIP_HULL_RECORDING");
+        return !setting || std::strcmp(setting, "0") != 0;
+    }();
+    if (!enabled || !recording || gInBegin)
+        return 0;
+    auto *mesh = prepareShipHullGeometry(source);
+    if (!mesh)
+        return 0;
+    recording->mesh = mesh;
+    recording->nextRun = 0;
+    storeMatrixRows(g.modelview, recording->modelViewRows);
+    storeMatrixRows(multiply(g.projection, g.modelview), recording->mvpRows);
+    return 1;
+}
+
+static bool canRecordImmutableRun(unsigned mode, const HWLegacyShadeState *shade)
+{
+    return shade && shade->parameters[0] == 1 && shade->parameters[1] >= 0 &&
+        shade->parameters[1] <= 2 && !g.lighting && g.engineGlowExponent <= 0 &&
+        (mode == 1 || mode == 3);
+}
+
+static unsigned recordImmutableRun(const HWPersistentMeshSource &source, ImmutableRasterRun &run,
+    unsigned mode, const HWLegacyShadeState *shade, const HWShipHullRecording *hull = nullptr)
+{
+    auto &entry=run.geometry[mode >> 1];
     try {
-        if(cached!=mesh.geometry.end())entry=cached->second;
-        else {
-            const size_t worst=immutableGeometryCharge(size_t(run->second)*3u*sizeof(RasterVertex),
-                size_t(run->second)*3u*sizeof(unsigned));
+        if (!entry) {
+            const size_t worst=immutableGeometryCharge(size_t(run.count)*3u*sizeof(RasterVertex),
+                size_t(run.count)*3u*sizeof(unsigned));
             // Conservative 3x charge bounds decoded build, GPU storage and
             // staging/flight retirement together, not merely cache-map size.
             if(worst>kPersistentGeometryBudget||!reserveImmutableGeometry(worst)){
                 ++gPersistentGeometryAdmissionDenials;return 0;
             }
-            auto data=hwmodern::buildPersistentRaster(mesh.source,first,run->second,mode==3);
-            entry=std::make_shared<ImmutableRasterGeometry>();
-            entry->data=std::move(data);entry->vertexCount=entry->data.vertices.size();entry->indexCount=entry->data.indices.size();
-            for(unsigned c=0;c<3;c++) {entry->boundsMin[c]=FLT_MAX;entry->boundsMax[c]=-FLT_MAX;}
-            for(const auto&v:entry->data.vertices)for(unsigned c=0;c<3;c++) {
-                entry->boundsMin[c]=std::min(entry->boundsMin[c],v.position[c]);entry->boundsMax[c]=std::max(entry->boundsMax[c],v.position[c]);
+            auto data=hwmodern::buildPersistentRaster(source,run.first,run.count,mode==3);
+            auto pending = std::make_shared<ImmutableRasterGeometry>();
+            pending->data = std::move(data);
+            pending->vertexCount = pending->data.vertices.size();
+            pending->indexCount = pending->data.indices.size();
+            for (unsigned c = 0; c < 3; ++c)
+            {
+                pending->boundsMin[c] = FLT_MAX;
+                pending->boundsMax[c] = -FLT_MAX;
             }
-            entry->charge=immutableGeometryCharge(entry->vertexCount*sizeof(RasterVertex),entry->indexCount*sizeof(unsigned));
-            gPersistentGeometryCharge+=entry->charge;
-            mesh.geometry.emplace(key,entry);
+            for (const auto &vertex : pending->data.vertices)
+                for (unsigned c = 0; c < 3; ++c)
+                {
+                    pending->boundsMin[c] = std::min(pending->boundsMin[c], vertex.position[c]);
+                    pending->boundsMax[c] = std::max(pending->boundsMax[c], vertex.position[c]);
+                }
+            size_t geometryCharge = immutableGeometryCharge(pending->vertexCount * sizeof(RasterVertex),
+                pending->indexCount * sizeof(unsigned));
+            if (r.ready && !r.shipIndirectUnavailable && gShipHullDraw && mode == 3 &&
+                !g.draw.blend && !g.draw.alphaTest)
+            {
+                // Failure to generate or fit a secondary index range must not
+                // turn a fully cached authored hull into an immediate draw.
+                try
+                {
+                    auto reduced = hwmodern::buildReducedHullIndices(pending->data);
+                    const size_t charge = immutableGeometryCharge(pending->vertexCount * sizeof(RasterVertex),
+                        (pending->indexCount + reduced.size()) * sizeof(unsigned));
+                    if (!reduced.empty() && charge <= kPersistentGeometryBudget - gPersistentGeometryCharge)
+                    {
+                        pending->data.indices.insert(pending->data.indices.end(), reduced.begin(), reduced.end());
+                        pending->reducedIndexCount = reduced.size();
+                        geometryCharge = charge;
+                    }
+                }
+                catch (const std::bad_alloc &) {}
+            }
+            gPersistentGeometryCharge += geometryCharge;
+            pending->charge = geometryCharge;
+            entry = std::move(pending);
         }
         entry->lastUse=gPersistentSequence;
-        RasterCommand command;configureDrawCommand(command,false,shade);
+        RasterCommand command;configureDrawCommand(command,false,shade,hull);
         command.vertexCount=entry->vertexCount;command.indexCount=entry->indexCount;
         command.immutableGeometry=entry;
+        command.shipHull = gShipHullDraw;
         gCommands.push_back(std::move(command));
         if(!gFrameRecording)gDetachedDirty=true;
-        return run->second;
+        return run.count;
     } catch(const std::exception &) {return 0;}
+}
+
+extern "C" unsigned hwglDrawImmutableMesh(const void *identity, unsigned first,
+    unsigned mode, const HWLegacyShadeState *shade)
+{
+    if (hwlegacyd3d11::active() || !gpuFixedFunctionRuntimeEnabled() ||
+        !canRecordImmutableRun(mode, shade))
+        return 0;
+    auto found = gImmutableMeshes.find(identity);
+    if (found == gImmutableMeshes.end())
+        return 0;
+    auto &mesh = found->second;
+    auto run = std::lower_bound(mesh.runs.begin(), mesh.runs.end(), first,
+        [](const ImmutableRasterRun &entry, unsigned start) { return entry.first < start; });
+    if (run == mesh.runs.end() || run->first != first)
+        return 0;
+    return recordImmutableRun(mesh.source, *run, mode, shade);
+}
+
+extern "C" unsigned hwglRecordShipHullRun(HWShipHullRecording *recording, unsigned first,
+    unsigned mode, const HWLegacyShadeState *shade)
+{
+    if (!recording || !recording->mesh || !gShipHullDraw || gInBegin ||
+        !canRecordImmutableRun(mode, shade))
+        return 0;
+    auto &mesh = *static_cast<ImmutableMeshRecord *>(recording->mesh);
+    if (recording->nextRun >= mesh.runs.size())
+        return 0;
+    auto &run = mesh.runs[recording->nextRun];
+    if (run.first != first)
+        return 0;
+    const unsigned consumed = recordImmutableRun(mesh.source, run, mode, shade, recording);
+    if (consumed)
+        ++recording->nextRun;
+    return consumed;
 }
 
 extern "C" void hwglSurfaceMaterial(const void *identity)
@@ -3275,6 +3568,7 @@ extern "C" void hwglCaptureEngineIdle(float blend)
 extern "C" void hwglResetAll(void)
 {
     g = FixedState{};
+    gShipHullDraw = false;
     gImmutableMeshes.clear();
     gCommands.clear();
     gFrameVertices.clear();

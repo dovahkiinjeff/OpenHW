@@ -65,6 +65,7 @@ void smSensorsSkip(char *name, featom *atom);
 #include "StringSupport.h"
 #include "Subtitle.h"
 #include "Tactical.h"
+#include "CataclysmCampaign.h"
 #include "TaskBar.h"
 #include "Teams.h"
 #include "Transformer.h"
@@ -824,6 +825,12 @@ void smTickTextDraw(void)
 //render utility functions
 //bool8 rndShipVisible(SpaceObj* spaceobj, Camera* camera);
 //string of ship types to be rendered as meshes
+static bool32 smShipContactVisible(Ship *ship)
+{
+    return smFleetIntel || !singlePlayerGame || !hwIsCataclysmMission(spGetCurrentMission()) ||
+        allianceIsShipAlly(ship, universe.curPlayerPtr) || cataCampaignShipInSensorRange(ship);
+}
+
 void smBlobDrawClear(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatrix *projection, color background)
 {
     sdword index, i;
@@ -882,7 +889,7 @@ void smBlobDrawClear(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatrix
                 {
                     break;
                 }
-                if (bitTest(((Ship *)obj)->flags, SOF_Hide))
+                if (bitTest(((Ship *)obj)->flags, SOF_Hide) || !smShipContactVisible((Ship *)obj))
                 {                                           //don't show hidden ships
                     break;
                 }
@@ -1399,7 +1406,7 @@ bool32 smEnemyFogOfWarBlobCallback(blob *superBlob, SpaceObj *obj)
             {                                               //if this is an allied ship (alliance formed while in SM)
                 return(FALSE);
             }
-            if (((Ship *)obj)->flags & (SOF_Hide | SOF_Cloaked))
+            if ((((Ship *)obj)->flags & (SOF_Hide | SOF_Cloaked)) || !smShipContactVisible((Ship *)obj))
             {                                               //don't show hidden or cloaked ships
                 return(FALSE);
             }
@@ -1549,7 +1556,7 @@ void smBlobDrawCloudy(Camera *camera, blob *thisBlob, hmatrix *modelView, hmatri
         switch (obj->objtype)
         {
             case OBJ_ShipType:
-                if (((obj->flags & (SOF_Cloaked | SOF_Hide))) ||  //if hidden or cloaked
+                if ((obj->flags & (SOF_Cloaked | SOF_Hide)) || !smShipContactVisible((Ship *)obj) ||
                     ((obj->attributes & ATTRIBUTES_SMColorField) == ATTRIBUTES_SMColorInvisible))
                 {
                     thisBlob->nHiddenShips++;
@@ -1990,6 +1997,20 @@ blob *smBlobsDraw(Camera *camera, LinkedList *list, hmatrix *modelView, hmatrix 
 
     rndTextureEnable(FALSE);
     rndLightingEnable(FALSE);
+
+    if (singlePlayerGame && spGetCurrentMission() == MISSION_CATA_3_ECCLESIAM && cataCampaignMinefieldRevealed())
+    {
+        Node *node;
+        for (node = universe.MissileList.head; node; node = node->next)
+        {
+            Missile *mine = (Missile *)listGetStructOfNode(node);
+            if (mine->missileType == MISSILE_Mine && !(mine->flags & (SOF_Hide | SOF_Dead)))
+            {
+                selCircleCompute(modelView, projection, (SpaceObjRotImpTarg *)mine);
+                primPoint3(&mine->posinfo.position, teHostileColor);
+            }
+        }
+    }
 
     {
         Node *node;

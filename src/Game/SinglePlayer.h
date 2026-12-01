@@ -227,6 +227,8 @@ void spNISletTestAttempt(sdword index);
 
 bool32 singlePlayerNISletNamesGet(char **nisname, char **scriptname, sdword nisletNumber);
 void singlePlayerPrepareMissionIntro(void);
+bool32 singlePlayerCataclysmPrologue(void);
+bool32 singlePlayerCataclysmOpeningBattle(void);
 bool32 spFindCameraAttitude(vector *position);
 
 void UpdateMidLevelHyperspacingShips(void);

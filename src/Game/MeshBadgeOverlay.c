@@ -17,7 +17,26 @@ static unsigned nextVariant=1;
 static uintptr_t nextGeometry=1;
 static unsigned long long motionOwner;
 void meshBadgeSetMotionOwner(unsigned long long owner){motionOwner=owner;}
-static BadgeObject *objects;static BadgeTexture *textures;
+enum { BADGE_OBJECT_BUCKET_COUNT = 1024 };
+static BadgeObject *badgeObjects[BADGE_OBJECT_BUCKET_COUNT];
+static BadgeTexture *textures;
+
+static unsigned meshBadgeObjectBucket(const void *owner)
+{
+    uintptr_t address = (uintptr_t)owner;
+    return (unsigned)(((address >> 4) ^ (address >> 14)) & (BADGE_OBJECT_BUCKET_COUNT - 1u));
+}
+
+static void meshBadgeRemoveObject(BadgeObject **link)
+{
+    BadgeObject *entry = *link;
+    *link = entry->next;
+    free(entry->vertices);
+    free(entry->indices);
+    free(entry->surfaces);
+    free(entry);
+}
+
 static BadgeVertex blend(BadgeVertex a,BadgeVertex b,float t){BadgeVertex r;int i;for(i=0;i<3;i++){r.p[i]=a.p[i]+(b.p[i]-a.p[i])*t;r.n[i]=a.n[i]+(b.n[i]-a.n[i])*t;}for(i=0;i<2;i++)r.uv[i]=a.uv[i]+(b.uv[i]-a.uv[i])*t;return r;}
 static unsigned clip(BadgeVertex *in,unsigned count,BadgeVertex *out,unsigned axis,float boundary,int greater){unsigned i,n=0;for(i=0;i<count;i++){
  BadgeVertex a=in[i],b=in[(i+1)%count];int ai=greater?a.uv[axis]>=boundary:a.uv[axis]<=boundary,bi=greater?b.uv[axis]>=boundary:b.uv[axis]<=boundary;
@@ -40,12 +59,50 @@ void meshBadgeRegister(void *owner,const void *source,int badge,float scale){pol
     Flip only the overlay coordinates, after clipping in authored UV space. */
  for(i=0;i<entry->count;i++){entry->indices[i]=(unsigned short)i;entry->vertices[i].uv[1]=1.0f-entry->vertices[i].uv[1];}
  for(i=0;i<entry->count/3;i++){HWModernTriangleSurface*s=&entry->surfaces[i];s->baseColor[0]=s->baseColor[1]=s->baseColor[2]=s->opacity=1;for(j=0;j<3;j++)memcpy(s->uv+j*2,entry->vertices[i*3+j].uv,2*sizeof(float));}
- entry->next=objects;objects=entry;
+ {
+    BadgeObject **bucket = &badgeObjects[meshBadgeObjectBucket(object)];
+    entry->next = *bucket;
+    *bucket = entry;
+ }
 }
-void meshBadgeForget(void *source){meshdata*mesh=source;BadgeObject **p=&objects;while(*p){BadgeObject *e=*p;unsigned i;int owned=0;for(i=0;i<(unsigned)mesh->nPolygonObjects;i++)if(e->owner==&mesh->object[i])owned=1;if(!owned){p=&e->next;continue;}*p=e->next;free(e->vertices);free(e->indices);free(e->surfaces);free(e);}}
-void meshBadgeShutdown(void){while(objects){BadgeObject *e=objects;objects=e->next;free(e->vertices);free(e->indices);free(e->surfaces);free(e);}while(textures){BadgeTexture*t=textures;textures=t->next;hwModernGraphicsUnregisterSurfaceTexture(t->identity);trRGBTextureDelete(t->texture);free(t);}motionOwner=0;}
+void meshBadgeForget(void *source)
+{
+    const meshdata *mesh = source;
+    sdword i;
+    for (i = 0; i < mesh->nPolygonObjects; ++i)
+    {
+        const polygonobject *owner = &mesh->object[i];
+        BadgeObject **link = &badgeObjects[meshBadgeObjectBucket(owner)];
+        while (*link)
+        {
+            if ((*link)->owner == owner)
+                meshBadgeRemoveObject(link);
+            else
+                link = &(*link)->next;
+        }
+    }
+}
+
+void meshBadgeShutdown(void)
+{
+    unsigned i;
+    for (i = 0; i < BADGE_OBJECT_BUCKET_COUNT; ++i)
+        while (badgeObjects[i])
+            meshBadgeRemoveObject(&badgeObjects[i]);
+    while (textures)
+    {
+        BadgeTexture *texture = textures;
+        textures = texture->next;
+        hwModernGraphicsUnregisterSurfaceTexture(texture->identity);
+        trRGBTextureDelete(texture->texture);
+        free(texture);
+    }
+    motionOwner = 0;
+}
+
 void meshBadgeDraw(void *owner,unsigned player,int local){BadgeObject *e;BadgeTexture *t;const void *identity=NULL;unsigned w=0,h=0,i;const unsigned char*rgba;float matrix[16],white[3]={1,1,1};
- for(e=objects;e&&e->owner!=owner;e=e->next);if(!e)return;rgba=hwBadgePlayerPixels(player,local,&w,&h,&identity);if(!rgba||!identity||!w||!h)return;
+ for(e=badgeObjects[meshBadgeObjectBucket(owner)];e&&e->owner!=owner;e=e->next);
+ if(!e)return;rgba=hwBadgePlayerPixels(player,local,&w,&h,&identity);if(!rgba||!identity||!w||!h)return;
  for(t=textures;t&&t->identity!=identity;t=t->next);if(!t){unsigned count=w*h,*zero=calloc(count,sizeof(unsigned)),*normal=malloc(count*sizeof(unsigned)),*orm=malloc(count*sizeof(unsigned));char key[96];if(!zero||!normal||!orm){free(zero);free(normal);free(orm);return;}
   t=calloc(1,sizeof(*t));if(!t){free(zero);free(normal);free(orm);return;}t->identity=identity;t->variant=nextVariant++;t->texture=trRGBTextureCreate((color*)rgba,w,h,TRUE);for(i=0;i<count;i++){normal[i]=0xffff8080u;orm[i]=0xff8080ffu;}
   snprintf(key,sizeof(key),"badges/rmnative/%p|rm-material",identity);hwModernGraphicsRegisterSurfaceTextureNamed(identity,key,w,h,(const unsigned*)rgba,zero,normal,orm);free(zero);free(normal);free(orm);t->next=textures;textures=t;

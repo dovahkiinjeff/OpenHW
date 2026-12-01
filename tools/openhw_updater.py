@@ -19,7 +19,7 @@ import urllib.parse
 import uuid
 import zipfile
 
-UPDATER_VERSION = '1.1.15'
+UPDATER_VERSION = '1.4'
 PROTOCOL = 4
 MANIFEST_URL = 'https://openhw.tech/updates/stable.json'
 FALLBACK_MANIFEST_URL = 'https://raw.githubusercontent.com/dovahkiinjeff/OpenHW/main/updates/stable.json'
@@ -100,9 +100,12 @@ def inside(root, name):
 
 def writable_member(name):
     p = relative_path(name); parts = [x.lower() for x in p.parts]
-    if parts[:2] == ['data','missions'] and len(parts)==3 and parts[2] in (
-            'cataclysmmission02.rtxmap', 'cataclysmmission02.rtxlight'):
-        return True
+    if len(parts) == 2 and parts[0] == 'd3d12':
+        return parts[1] in ('d3d12core.dll', 'license.txt')
+    if parts[:2] == ['data','missions'] and len(parts) == 3:
+        from release_mission_authoring import MISSION_DEFAULT
+        if MISSION_DEFAULT.fullmatch(parts[2]):
+            return True
     if p.suffix.lower() in ('.cfg','.rtxmap','.rtxlight','.rtxdust'):
         return False
     if parts[0] in ('savedgames','mods','modding','source','rtxexports','rtxlighting','screenshots'):

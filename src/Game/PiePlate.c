@@ -30,6 +30,7 @@
 #include "render.h"
 #include "Select.h"
 #include "Sensors.h"
+#include "SinglePlayer.h"
 #include "SoundEvent.h"
 #include "SoundEventDefs.h"
 #include "SpaceObj.h"
@@ -899,6 +900,36 @@ void piePlaneDraw(real32 distance)
     Return      : TRUE if a valid intersection found, FALSE otherwise
 ----------------------------------------------------------------------------*/
 #define SGN(x)      ((x) < 0.0f ? -1.0f : 1.0f)
+
+/* Cataclysm 004e76b0 clips horizontal movement against a rectangular
+   playfield inset by 8000 units and clamps height independently. */
+static void pieClipCataclysmMove(real32 sizeX, real32 sizeY, real32 sizeZ,
+                                const vector *from, vector *to)
+{
+    const real32 inset = 8000.0f;
+    real32 x = max(0.0f, sizeX - inset);
+    real32 y = max(0.0f, sizeY - inset);
+    real32 z = max(0.0f, sizeZ - inset);
+    real32 clipX = max(-x, min(x, to->x));
+    real32 clipY = max(-y, min(y, to->y));
+
+    if ((to->x != clipX || to->y != clipY) &&
+        fabsf(from->x) <= x && fabsf(from->y) <= y && fabsf(from->z) <= z)
+    {
+        real32 fraction = 1.0f;
+        if (to->x != clipX)
+            fraction = (clipX - from->x) / (to->x - from->x);
+        if (to->y != clipY)
+            fraction = min(fraction, (clipY - from->y) / (to->y - from->y));
+        clipX = from->x + fraction * (to->x - from->x);
+        clipY = from->y + fraction * (to->y - from->y);
+    }
+
+    to->x = max(-x, min(x, clipX));
+    to->y = max(-y, min(y, clipY));
+    to->z = max(-z, min(z, to->z));
+}
+
 bool32 pieMovePointClipToLimits(real32 sizeX, real32 sizeY, real32 sizeZ, vector *pointA, vector *pointB)
 {
     real32 discriminant;
@@ -906,6 +937,12 @@ bool32 pieMovePointClipToLimits(real32 sizeX, real32 sizeY, real32 sizeZ, vector
     real32 x, y, x1, y1, x2, y2;
     real32 ellipseAspect;
     real32 fsqrtResult;
+
+    if (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()))
+    {
+        pieClipCataclysmMove(sizeX, sizeY, sizeZ, pointA, pointB);
+        return TRUE;
+    }
 
 #if PIE_VISUALIZE_EXTENTS
     if (pieVisualizeExtents)

@@ -69,6 +69,7 @@ void soundEventRestart(void);
 
 /* sound FX functions */
 sdword soundEventPlay(void *object, sdword event, Gun *gun);
+void soundEventCataclysmCinematicExplosion(const Ship *ship);
 #define soundEvent(a,b)					soundEventPlay(a, b, NULL)
 #define soundEventMisc(a)				soundEventPlay(NULL, a, NULL)
 #define soundEventStartEngine(a)		soundEventPlay(a, ShipCmn_Engine, NULL)

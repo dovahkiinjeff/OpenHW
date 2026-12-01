@@ -11,6 +11,15 @@
 #include <climits>
 #include <cstring>
 #include "../src/Modern/FrameGenerationCompositeShader.h"
+#include "../src/Modern/D3D12AgilityRuntime.h"
+#if __has_include("PresenterShaderVariants.h")
+#include "PresenterShaderVariants.h"
+#else
+#include "../src/Modern/D3D12ShaderVariants.h"
+namespace hwmodern::shaders {
+inline constexpr ShaderVariants CompositeVS, CompositePS;
+}
+#endif
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char *message){if(FAILED(hr))throw std::runtime_error(message);}
 static void require(bool ok,const char *message){if(!ok)throw std::runtime_error(message);}
@@ -37,6 +46,7 @@ static void transition(ID3D12GraphicsCommandList *commands,ID3D12Resource *resou
 }
 #include "../src/Modern/FrameGenerationComposite.inc"
 int main()try{
+    hwmodern::activateAgilityRuntime();
     ComPtr<ID3D12Debug> debug;if(SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))debug->EnableDebugLayer();
     check(D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&presenter.device)),"device");
     ComPtr<ID3D12InfoQueue> info;presenter.device.As(&info);

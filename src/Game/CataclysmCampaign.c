@@ -5,8 +5,11 @@
 #include "CampaignMissionPaths.h"
 #include "../Modern/CataclysmData.h"
 #include "../Modern/CataclysmScriptBridge.h"
+#include "AITrack.h"
+#include "CommandDefs.h"
 #include "Universe.h"
 #include "SinglePlayer.h"
+#include "ResearchGUI.h"
 #include "TradeMgr.h"
 #include "AIVar.h"
 #include "Blobs.h"
@@ -20,6 +23,7 @@
 #include "FastMath.h"
 #include "CommandWrap.h"
 #include "Dock.h"
+#include "Formation.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -30,6 +34,17 @@ static bool32 active(void){return singlePlayerGame && hwIsCataclysmMission(spGet
 static MissionEnum checkpointMission;
 static char checkpointTitle[160];
 static void savedSet(const char *key,sdword value){AIVar *var=aivarFind((char *)key);if(!var)var=aivarCreate((char *)key);aivarValueSet(var,value);}
+
+void cataCampaignSetMinefieldRevealed(bool32 revealed)
+{
+    savedSet("CataMinefieldRevealed", revealed);
+}
+
+bool32 cataCampaignMinefieldRevealed(void)
+{
+    AIVar *reveal = aivarFind("CataMinefieldRevealed");
+    return reveal && aivarValueGet(reveal);
+}
 #include "CataclysmResearchIdentity.inc"
 #include "CataclysmResearchStatics.inc"
 #include "CataclysmUpgrades.inc"
@@ -72,10 +87,15 @@ bool32 cataCampaignCanLoadMission(MissionEnum mission)
     char path[2 * SP_MISSION_PATH_CAPACITY];
     int size;
     if (!hwIsCataclysmMission(mission) ||
+        !MissionEnumToWatchFunction(mission) ||
         !hwCampaignMissionPaths(mission, 0, directory, sizeof(directory), file, sizeof(file)))
         return FALSE;
     snprintf(path, sizeof(path), "%s%s", directory, file);
     if (!hwCataDataView(path, &size) || size <= 0) return FALSE;
+#if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
+    if (mission == MISSION_CATA_3_ECCLESIAM && !cataMission03Ready())
+        return FALSE;
+#endif
 
     /* The mission file can be present even if required engine identities
        haven't been ported. Test these before replacing the active world. */
@@ -86,10 +106,22 @@ bool32 cataCampaignCanLoadMission(MissionEnum mission)
 }
 void cataCampaignResearchAllow(const char *name)
 {
-    sdword slot=cataCampaignTechSlot(name);
-    if(slot<0)cataScriptFault("Unported Cataclysm research unlock");
-    if(!(universe.players[0].researchinfo.HasTechnology&TechToBit(slot)))
-        tmTechResearchable[slot]=TM_TECH_IS_RESEARCHABLE;
+    sdword slot = cataCampaignTechSlot(name);
+    if (slot < 0)
+    {
+        char message[128];
+        snprintf(message, sizeof(message), "Unported Cataclysm research unlock: %s",
+                 name ? name : "(missing technology)");
+        cataScriptFault(message);
+        return;
+    }
+    if (!(universe.players[0].researchinfo.HasTechnology & TechToBit(slot)) &&
+        tmTechResearchable[slot] != TM_TECH_IS_RESEARCHABLE)
+    {
+        tmTechResearchable[slot] = TM_TECH_IS_RESEARCHABLE;
+        if (rmGUIActive)
+            rmUpdateTechList();
+    }
 }
 void cataCampaignResearchAcquire(const char *name)
 {
@@ -122,20 +154,23 @@ void cataCampaignApplyUpgrades(GrowSelection *ships)
         cataUpgradeApplyShip(ship);
     }
 }
+bool32 cataCampaignShipInSensorRange(const Ship *ship)
+{
+    Node *node;
+    if(ship->flags&(SOF_Dead|SOF_Hide|SOF_Hyperspace|SOF_Cloaked))return FALSE;
+    for(node=universe.ShipList.head;node;node=node->next){
+        Ship *sensor=(Ship *)listGetStructOfNode(node);vector delta;real32 radius;
+        if(sensor->playerowner!=&universe.players[0] || sensor->flags&(SOF_Dead|SOF_Hide|SOF_Hyperspace))continue;
+        radius=cataShipSensorRadius(sensor);vecSub(delta,ship->posinfo.position,sensor->posinfo.position);
+        if(radius>0 && vecMagnitudeSquared(delta)<=radius*radius)return TRUE;
+    }
+    return FALSE;
+}
 sdword cataCampaignShipsInSensorRange(GrowSelection *ships)
 {
     sdword i,count=0;if(!ships)return 0;
-    for(i=0;i<ships->selection->numShips;i++){
-        Ship *ship=ships->selection->ShipPtr[i];
-        Node *node;
-        if(ship->flags&(SOF_Dead|SOF_Hide|SOF_Hyperspace|SOF_Cloaked))continue;
-        for(node=universe.ShipList.head;node;node=node->next){
-            Ship *sensor=(Ship *)listGetStructOfNode(node);vector delta;real32 radius;
-            if(sensor->playerowner!=&universe.players[0] || sensor->flags&(SOF_Dead|SOF_Hide|SOF_Hyperspace))continue;
-            radius=cataShipSensorRadius(sensor);vecSub(delta,ship->posinfo.position,sensor->posinfo.position);
-            if(radius>0 && vecMagnitudeSquared(delta)<=radius*radius){++count;break;}
-        }
-    }
+    for(i=0;i<ships->selection->numShips;i++)
+        if(cataCampaignShipInSensorRange(ships->selection->ShipPtr[i]))++count;
     return count;
 }
 void cataCampaignSpeech(sdword event,sdword variable){soundEventCataclysmSpeech(event,variable);}
@@ -167,12 +202,66 @@ void cataCampaignWriteCheckpoint(void)
              hwCataclysmMissionNumber(mission), checkpointTitle);
     kasSaveLevelCheckpoint(levelName, checkpointTitle[0] != '~');
 }
+
+static void cataCampaignRepairBoundaryOrders(void)
+{
+    extern real32 FLY_INTO_WORLD_PERCENT_DIST;
+    Player *player = universe.curPlayerPtr;
+    Ship *host = player->PlayerMothership;
+    CommandLayer *layer = &universe.mainCommandLayer;
+    Node *node;
+    sdword repaired = 0;
+
+    if (!host || host->shiptype != CataMothership) return;
+
+    for (node = universe.ShipList.head; node; node = node->next)
+    {
+        Ship *ship = (Ship *)listGetStructOfNode(node);
+        CommandToDo *order = getShipAndItsCommand(layer, ship);
+        vector origin = ship->moveFrom;
+        vector forcedDestination;
+        real32 x, y;
+        SelectCommand selection;
+
+        if (ship->playerowner != player || ship->flags & SOF_Dead ||
+            !order || order->ordertype.order != COMMAND_MOVE || order->ordertype.attributes ||
+            order->selection->numShips != 1 ||
+            fabsf(origin.x) > smUniverseSizeX || fabsf(origin.y) > smUniverseSizeY ||
+            fabsf(origin.z) > smUniverseSizeZ)
+            continue;
+
+        /* Old boundary recovery issued an unmodified single-ship move to
+           this exact scaled point from a legal position outside HW1's ellipse. */
+        x = origin.x / smUniverseSizeX;
+        y = origin.y / smUniverseSizeY;
+        vecScalarMultiply(forcedDestination, origin, FLY_INTO_WORLD_PERCENT_DIST);
+        if (x * x + y * y <= 1.0f || !vecAreEqual(order->move.destination, forcedDestination))
+            continue;
+
+        selection.numShips = 1;
+        selection.ShipPtr[0] = ship;
+        RemoveShipsFromDoingStuff(layer, &selection);
+        vecZeroVector(ship->posinfo.force);
+        vecZeroVector(ship->rotinfo.torque);
+        aitrackForceSteadyShip(ship);
+        ship->autostabilizeship = TRUE;
+        if (ship != host && !cataShipSkipFleetOrders(ship) && !(ship->flags & (SOF_Hide | SOF_Disabled)))
+            GroupShipIntoMilitaryParade(layer, ship, host);
+        ++repaired;
+    }
+
+    if (repaired)
+        HW_DIAG_FPRINTF(stderr, "[CataclysmBounds] Cleared %d obsolete boundary moves from the save.\n", repaired);
+}
+
 void cataCampaignAfterLoad(void)
 {
     AIVar *arrived;
     Node *node;
     char timerKey[32];
     if (!active()) return;
+    paradeLoadSomtaaw();
+    cataCampaignRepairBoundaryOrders();
     cataShipSyncComponents();
     savedSet("RecentlyLoaded",1);
     if(spGetCurrentMission()!=MISSION_CATA_1_HIIGARA)return;
@@ -199,7 +288,7 @@ void cataCampaignRestoreFleet(void)
 {
     /* A campaign jump already put the existing fleet in the hyperspace
        queue. Let the level transition advance it using the new start point. */
-    if (spGetCurrentMission() == MISSION_CATA_2_OUTSKIRTS) return;
+    if (spGetCurrentMission() != MISSION_CATA_1_HIIGARA) return;
     /* Our starting fleet is already instantiated before script init; reveal
        it at the original intro's arrival transition, retaining parade poses. */
     Node *node;GrowSelection arrival;Ship *host=universe.players[0].PlayerMothership;

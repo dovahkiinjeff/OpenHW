@@ -1296,6 +1296,8 @@ typedef struct ShipID
 #define SPECIAL_2_CataInvulnerable                  BIT9  // original secondary flags +0x18, bit 2; saved with ship
 #define SPECIAL_2_CataDisguising                    BIT10 // saved visual state keyed by ship ID
 #define SPECIAL_2_CataUpgrading                     BIT11 // in-place upgrade with a saved completion time
+#define SPECIAL_2_CataIgnoreMines                   BIT12 // original Cataclysm secondary flags +0x18, bit 5
+#define SPECIAL_2_CataArrivalParade                 BIT13 // saved until automatic mission-start launch finishes
 				
 
 struct Resource;

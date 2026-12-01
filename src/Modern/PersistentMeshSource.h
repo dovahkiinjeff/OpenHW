@@ -25,12 +25,26 @@ typedef struct HWLegacyShadeState {
     float parameters[4]; /* enabled, number of lights, reserved */
 } HWLegacyShadeState;
 
+/* Borrowed by one hull part while its material runs are recorded in order. */
+typedef struct HWShipHullRecording {
+    void *mesh;
+    unsigned int nextRun;
+    float modelViewRows[16];
+    float mvpRows[16];
+} HWShipHullRecording;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 void hwglRegisterImmutableMesh(const HWPersistentMeshSource *source);
 void hwglForgetImmutableMesh(const void *identity);
 int hwglCanDrawImmutableMesh(const void *identity);
+int hwglSetShipHullDraw(int enable);
+int hwglShipHullDrawActive(void);
+int hwglPrepareShipHullGeometry(const HWPersistentMeshSource *source);
+int hwglBeginShipHullRecording(const HWPersistentMeshSource *source, HWShipHullRecording *recording);
+unsigned int hwglRecordShipHullRun(HWShipHullRecording *recording, unsigned int firstPolygon,
+    unsigned int mode, const HWLegacyShadeState *shade);
 /* Returns polygons consumed, or zero for the unchanged immediate fallback. */
 unsigned int hwglDrawImmutableMesh(const void *identity, unsigned int firstPolygon,
     unsigned int mode, const HWLegacyShadeState *shade);

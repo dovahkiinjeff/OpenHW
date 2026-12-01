@@ -273,7 +273,7 @@ void clWrapDock(CommandLayer *comlayer,SelectCommand *selectcom,DockType dockTyp
     {
         if (selectcom->ShipPtr[0]->dockvars.dockship != NULL)
         {
-            if (dockType == DOCK_FOR_RETIRE)
+            if (dockType & DOCK_FOR_RETIRE)
             {
                 if (isCapitalShip(selectcom->ShipPtr[0]))
                 {

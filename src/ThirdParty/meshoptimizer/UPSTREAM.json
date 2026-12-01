@@ -16,6 +16,10 @@
       "sha256": "0bff407ee165d338026badacce8bd37320372cc687631a2a8054afa7147f1e26"
     },
     {
+      "path": "src/simplifier.cpp",
+      "sha256": "b1eaac72c40c674b7d79aab9dda137371d619621a6ee9cfbaf1a6c1b323df8ee"
+    },
+    {
       "path": "LICENSE.md",
       "sha256": "e4a26033e3551fb2722888949fbb41e77aee628e8e8f04dcffeee301aa7e5634"
     }

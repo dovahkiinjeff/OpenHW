@@ -38,6 +38,12 @@ static int hwBackdropRenderAsset(int story, int mission, const char *background,
     return mission >= 1 && mission <= 16 ? mission : 0;
 }
 
+/* Cataclysm maps with their own BTG use their HSF key and ambient baseline. */
+static __inline int hwBackdropUsesCataclysmMapLights(MissionEnum mission)
+{
+    return hwIsCataclysmMission(mission) && mission != MISSION_CATA_1_HIIGARA;
+}
+
 static int hwBackdropContext(int story, int mission, const char *map, const char *background)
 {
     unsigned int hash=2166136261u;

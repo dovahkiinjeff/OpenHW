@@ -670,10 +670,10 @@ void GetFleetStrengthWarpScript(Player *player)
 
 void singlePlayerPreLoadCheck(void)
 {
+    cataPreloadMissionShipColors();
     if(spGetCurrentMission()==MISSION_CATA_1_HIIGARA){cataMission1PreloadFleet();return;}
     if(spGetCurrentMission()==MISSION_CATA_2_OUTSKIRTS){
         SetInfoNeededForShipAndRelatedStaticInfo(CataMessagePod,R1,TRUE);
-        cataMission2PreloadShipColors();
         return;
     }
     if (warpLevel && !spMapEditorBoot)
@@ -1678,6 +1678,12 @@ bool32 UpdateArrivingShip(Ship *ship,hvector *topoint,bool32 midLevel)
 
                 PutShipOutsideAt(ship,&createposition,&createvelocity,angle);
                 bitClear(ship->flags,SOF_Hyperspace);
+                if (!midLevel && hwIsCataclysmMission(spGetCurrentMission()))
+                {
+                    vecZeroVector(ship->posinfo.force);
+                    vecZeroVector(ship->rotinfo.torque);
+                    aitrackForceSteadyShip(ship);
+                }
                 spRestoreCataclysmModules(ship);
 
                 shipSinglePlayerGameInfo->shipHyperspaceState = SHIPHYPERSPACE_DECELERATE;
@@ -1850,6 +1856,35 @@ bool32 UpdateArrivingShips(void)
     }
 
     return allShipsArrived;
+}
+
+static void spRestoreCataclysmArrivalParade(void)
+{
+    Ship *host = universe.curPlayerPtr->PlayerMothership;
+    Node *node;
+    sdword escorts = 0;
+
+    if (!host || host->shiptype != CataMothership) return;
+
+    /* The level reset releases the departure parade's command lists. The
+       carried fleet is still available until CleanupHyperspacingShips. */
+    for (node = singlePlayerGameInfo.ShipsInHyperspace.head; node; node = node->next)
+    {
+        Ship *ship = ((InsideShip *)listGetStructOfNode(node))->ship;
+        if (ship->playerowner != host->playerowner || cataShipSkipFleetOrders(ship) ||
+            (ship->flags & (SOF_Dead | SOF_Hide | SOF_Hyperspace | SOF_Disabled)))
+            continue;
+
+        bitClear(ship->specialFlags, SPECIAL_SinglePlayerWithinHyperSpaceRange | SPECIAL_SinglePlayerInParade);
+        aitrackForceSteadyShip(ship);
+        ship->autostabilizeship = TRUE;
+        if (ship != host && !getShipAndItsCommand(&universe.mainCommandLayer, ship))
+        {
+            GroupShipIntoMilitaryParade(&universe.mainCommandLayer, ship, host);
+            ++escorts;
+        }
+    }
+    HW_DIAG_FPRINTF(stderr, "[CataclysmArrival] Restored parade for %d ships around Kuun-Lan.\n", escorts);
 }
 
 void GetShipsClampedToInHS(Ship *clampedto,GrowSelection *clampedships)
@@ -2229,6 +2264,22 @@ void spHyperspaceButtonPushed(void)
 
     if (!singlePlayerGameInfo.playerCanHyperspace && !hyperspaceOverride)
     {
+        return;
+    }
+
+    if (singlePlayerGameInfo.hyperspaceState == NO_HYPERSPACE &&
+        hwIsCataclysmMission(spGetCurrentMission()) &&
+        spGetCurrentMission() != MISSION_CATA_3_ECCLESIAM &&
+        !cataCampaignCanLoadMission(spGetNextMission()))
+    {
+        char message[MAX_MESSAGE_LENGTH];
+        int destination = hwCataclysmMissionNumber(spGetNextMission());
+        hyperspaceOverride = FALSE;
+        if (destination)
+            snprintf(message, sizeof(message), "Cataclysm Mission %d is unavailable in this build.", destination);
+        else
+            snprintf(message, sizeof(message), "The next Cataclysm mission is unavailable.");
+        clCommandMessage(message);
         return;
     }
 
@@ -2707,7 +2758,7 @@ static void singlePlayerPlayQueuedNislet(AIVar *request)
     char *nis, *script;
     hvector startpoint;
 
-    if (!request)
+    if (!request || singlePlayerCataclysmPrologue())
         return;
 
     number = aivarValueGet(request);
@@ -2722,7 +2773,22 @@ static void singlePlayerPlayQueuedNislet(AIVar *request)
 void singlePlayerPrepareMissionIntro(void)
 {
     if (spGetCurrentMission() == MISSION_CATA_1_HIIGARA)
+    {
+        char *nis, *script;
+        bool32 centre;
+        hvector origin = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (aivarFindAnyFSM("PlayNislet") &&
+            fileExists("Cataclysm\\nis\\n01.nis", 0) &&
+            fileExists("Cataclysm\\nis\\n01.script", 0) &&
+            fileExists("Cataclysm\\BTG\\NIS01.btg", 0))
+        {
+            singlePlayerNISNamesGet(&nis, &script, &centre, 1);
+            singlePlayerStartNis(nis, script, centre, &origin);
+            nisEnterCataclysmPrologue();
+            return;
+        }
         singlePlayerPlayQueuedNislet(aivarFindAnyFSM("PlayNislet"));
+    }
 }
 
 void singlePlayerGameUpdate(void)
@@ -3024,6 +3090,8 @@ void singlePlayerGameUpdate(void)
                 // all ships have arrived and are in starting position
                 singlePlayerHyperspacingInto = FALSE;
                 singlePlayerGameInfo.hyperspaceState = NO_HYPERSPACE;
+                if (hwIsCataclysmMission(spGetCurrentMission()))
+                    spRestoreCataclysmArrivalParade();
                 CleanupHyperspacingShips(FALSE,FALSE);
 
                 spCompleteStartingResourceFleetFor(&universe.players[0]);
@@ -3041,7 +3109,8 @@ void singlePlayerGameUpdate(void)
                     soundEventPlayMusic(SongNumber);
                 }
 
-                if (spGetCurrentMission() == MISSION_CATA_2_OUTSKIRTS)
+                if (hwIsCataclysmMission(spGetCurrentMission()))
+                    /* Cataclysm registered its callbacks during the level load. */
                     cataCampaignShipArrived(universe.players[0].PlayerMothership);
                 else
                     singlePlayerKasMissionStart(spGetCurrentMission());
@@ -3390,6 +3459,14 @@ void singlePlayerKasMissionStart(MissionEnum mission)
         kasMissionStart("cata_mission02", cataMission02Init, cataMission02Watch);
         return;
     }
+#if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
+    if (mission == MISSION_CATA_3_ECCLESIAM && cataMission03Ready())
+    {
+        cataCampaignInitializeArrival();
+        kasMissionStart("cata_mission03", cataMission03Init, cataMission03Watch);
+        return;
+    }
+#endif
     switch (mission)
     {
         case MISSION_1_KHARAK_SYSTEM:              kasMissionStart("mission01",     Init_Mission01,     Watch_Mission01);      break;
@@ -3420,6 +3497,9 @@ void *WatchFunctionAddress(MissionEnum mission)
 {
     if(mission==MISSION_CATA_1_HIIGARA)return &cataMission01Watch;
     if (mission == MISSION_CATA_2_OUTSKIRTS) return &cataMission02Watch;
+#if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
+    if (mission == MISSION_CATA_3_ECCLESIAM) return &cataMission03Watch;
+#endif
     switch (mission)
     {
         case MISSION_1_KHARAK_SYSTEM:              return &Watch_Mission01;
@@ -3453,6 +3533,9 @@ const void **FunctionListAddress(MissionEnum mission)
 {
     if(mission==MISSION_CATA_1_HIIGARA)return cataMission01FunctionTable();
     if (mission == MISSION_CATA_2_OUTSKIRTS) return cataMission02FunctionTable();
+#if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
+    if (mission == MISSION_CATA_3_ECCLESIAM) return cataMission03FunctionTable();
+#endif
     switch (mission)
     {
         case MISSION_1_KHARAK_SYSTEM:              return Mission01_FunctionPointers;
@@ -3486,7 +3569,8 @@ udword FunctionListSize(MissionEnum mission)
 {
     if(hwIsCataclysmMission(mission)){
         udword count=0;const void **functions=FunctionListAddress(mission);
-        while(functions[count])++count;return count;
+        while (functions && functions[count]) ++count;
+        return count;
     }
     switch (mission)
     {
@@ -3520,7 +3604,10 @@ MissionEnum WatchFunctionToMissionEnum(KASWatchFunction watchFunction)
 {
     MissionEnum mission = MISSION_ENUM_NOT_INITIALISED;
 
-    for (mission = MISSION_ENUM_NOT_INITIALISED; mission < NUMBER_SINGLEPLAYER_MISSIONS; ++mission)
+    if (!watchFunction)
+        return MISSION_ENUM_NOT_INITIALISED;
+
+    for (mission = MISSION_1_KHARAK_SYSTEM; mission < MISSION_ENUM_COUNT; ++mission)
     {
         if (watchFunction == WatchFunctionAddress(mission))
         {
@@ -3533,7 +3620,7 @@ MissionEnum WatchFunctionToMissionEnum(KASWatchFunction watchFunction)
 KASWatchFunction MissionEnumToWatchFunction(MissionEnum mission)
 {
     dbgAssertOrIgnore(mission >= MISSION_ENUM_NOT_INITIALISED);
-    dbgAssertOrIgnore(mission <  NUMBER_SINGLEPLAYER_MISSIONS);
+    dbgAssertOrIgnore(mission < MISSION_ENUM_COUNT);
     
     return WatchFunctionAddress(mission);
 }
@@ -3541,7 +3628,7 @@ KASWatchFunction MissionEnumToWatchFunction(MissionEnum mission)
 const void** MissionEnumToFunctionList(MissionEnum mission)
 {
     dbgAssertOrIgnore(mission >= MISSION_ENUM_NOT_INITIALISED);
-    dbgAssertOrIgnore(mission <  NUMBER_SINGLEPLAYER_MISSIONS);
+    dbgAssertOrIgnore(mission < MISSION_ENUM_COUNT);
     
     return FunctionListAddress(mission);
 }
@@ -3662,7 +3749,7 @@ void singlePlayerNisStoppedCB(void)
     AIVar *var;
     char bufferstr[30];
 
-    switch (singlePlayerNisNumber)
+    switch (singlePlayerCataclysmPrologue() ? -1 : singlePlayerNisNumber)
     {
         case 1:
         {
@@ -3716,6 +3803,16 @@ void singlePlayerNisStoppedCB(void)
     singlePlayerNISName = NULL;
     singlePlayerNisletNumber = -1;
     singlePlayerNisNumber = -1;
+}
+
+bool32 singlePlayerCataclysmPrologue(void)
+{
+    return spGetCurrentMission() == MISSION_CATA_1_HIIGARA && singlePlayerNisNumber == 1;
+}
+
+bool32 singlePlayerCataclysmOpeningBattle(void)
+{
+    return spGetCurrentMission() == MISSION_CATA_1_HIIGARA && singlePlayerNisletNumber == 1;
 }
 
 /*-----------------------------------------------------------------------------

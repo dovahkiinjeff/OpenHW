@@ -1,5 +1,7 @@
 // Actual production recorder + D3D12 replay, offscreen. No window/game/settings.
 #include "../src/Modern/LegacyD3D12GL.cpp"
+#include "../src/Modern/D3D12AgilityRuntime.h"
+#include <chrono>
 #include <iostream>
 #include <stdexcept>
 #include <d3d12sdklayers.h>
@@ -34,7 +36,10 @@ static void checkAccounting(ID3D12Device *device) {
         if(entry->vertices&&entry->indices&&entry->data.vertices.empty()&&entry->data.indices.empty())
             check(entry->charge==entry->vertexAllocationBytes+entry->indexAllocationBytes,"warm cache still charges discarded CPU/staging reservation");
     };
-    for(const auto &mesh:gImmutableMeshes)for(const auto &entry:mesh.second.geometry)visit(entry.second);
+    for (const auto &mesh : gImmutableMeshes)
+        for (const auto &run : mesh.second.runs)
+            for (const auto &entry : run.geometry)
+                if (entry) visit(entry);
     for(const auto &command:gCommands)if(command.immutableGeometry)visit(command.immutableGeometry);
     for(unsigned slot=0;slot<kFrameSlots;++slot) {
         for(const auto &entry:r.geometryFlight[slot])visit(entry);
@@ -49,7 +54,8 @@ static void checkAccounting(ID3D12Device *device) {
 }
 static std::vector<unsigned char> draw(ID3D12Device *device,ID3D12CommandQueue *queue,
     const HWPersistentMeshSource &source,Fixture &f,const HWLegacyShadeState &shade,
-    bool persistent,bool smooth,unsigned scenario,unsigned long long &uploaded) {
+    bool persistent,bool smooth,unsigned scenario,unsigned long long &uploaded,
+    bool batchFleet = false, bool fastHullRecording = false, double *recordMilliseconds = nullptr) {
     // The test waits for each submission before reusing this slot, matching
     // the production presenter's existing slot-fence ownership contract.
     {
@@ -78,7 +84,124 @@ static std::vector<unsigned char> draw(ID3D12Device *device,ID3D12CommandQueue *
         hwglBindTexture(GL_TEXTURE_2D,78);hwglTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,2,2,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
         hwglEnable(GL_TEXTURE_2D);
     }
-    if(scenario>=10) {
+    size_t fleetSnapshot = 0;
+    if (scenario >= 20)
+    {
+        const bool multiMaterial = scenario == 26 || scenario == 27;
+        hwglLoadIdentity();
+        hwglEnable(GL_DEPTH_TEST);
+        hwglDepthMask(GL_TRUE);
+        hwglDepthFunc(GL_LEQUAL);
+        hwglClearColor(0, 0, 0, 0);
+        hwglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        hwlegacyd3d12::beginScene(nullptr);
+        if (multiMaterial)
+        {
+            const unsigned pixels[][4] = {
+                {0xff2452dcu, 0xff2886c2u, 0xff24bce2u, 0xff108063u},
+                {0xc078aa2du, 0xc043a266u, 0xc0cab124u, 0xc0baea45u},
+            };
+            for (unsigned i = 0; i < 2; ++i)
+            {
+                hwglBindTexture(GL_TEXTURE_2D, 7001 + i);
+                hwglTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i]);
+            }
+            hwglEnable(GL_TEXTURE_2D);
+            const double plane[] = {1, 0, 0, .65};
+            hwglClipPlane(GL_CLIP_PLANE0, plane);
+            hwglEnable(GL_CLIP_PLANE0);
+        }
+        const auto hull = [&](float x, float z, const HWLegacyShadeState &lighting) {
+            hwglLoadIdentity();
+            hwglTranslatef(x, 0, z);
+            hwglScalef(.24f, .24f, 1);
+            hwglSetShipHullDraw(batchFleet);
+            HWShipHullRecording recording = {};
+            if (fastHullRecording)
+                check(hwglBeginShipHullRecording(&source, &recording) != 0, "begin fast hull recording");
+            else if (batchFleet)
+                check(hwglPrepareShipHullGeometry(&source) != 0, "generic hull geometry unavailable");
+            const auto recordRun = [&](unsigned first, unsigned mode,
+                                       const HWLegacyShadeState &runShade) {
+                if (fastHullRecording)
+                    return hwglRecordShipHullRun(&recording, first, mode, &runShade);
+                hwglBegin(GL_TRIANGLES);
+                const auto consumed = hwglDrawImmutableMesh(source.identity, first, mode, &runShade);
+                hwglEnd();
+                return consumed;
+            };
+            if (multiMaterial)
+            {
+                const size_t firstCommand = gCommands.size();
+                hwglBindTexture(GL_TEXTURE_2D, 7001);
+                hwglSurfaceMaterial(&f.p[0]);
+                hwglCaptureEngineIdle(.35f);
+                hwglBindTexture(GL_TEXTURE_2D, 7002);
+                check(recordRun(0, 3, lighting) == 1, "smooth textured hull run");
+
+                HWLegacyShadeState faded = lighting;
+                faded.base[3] = .45f;
+                hwglCaptureEngineIdle(-1.0f);
+                hwglBindTexture(GL_TEXTURE_2D, 7001);
+                hwglSurfaceMaterial(&f.p[1]);
+                hwglEnable(GL_BLEND);
+                hwglBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                check(recordRun(1, 1, faded) == 1, "flat faded hull run");
+                hwglDisable(GL_BLEND);
+
+                check(gCommands.size() == firstCommand + 2, "hull material runs were reordered or duplicated");
+                const auto &smooth = gCommands[firstCommand].state;
+                const auto &flat = gCommands[firstCommand + 1].state;
+                check(smooth.materialIdentity == &f.p[0] && smooth.texture == 7002 &&
+                      smooth.engineIdleTexture == 7001 && flat.materialIdentity == &f.p[1] &&
+                      flat.texture == 7001 && flat.blend,
+                    "hull recording did not retain per-run material state");
+            }
+            else
+                check(recordRun(0, 3, lighting) == 2, "fleet hull draw");
+            hwglSetShipHullDraw(0);
+        };
+        HWLegacyShadeState cool = shade;
+        cool.base[0] = .05f;
+        cool.base[1] = .45f;
+        cool.base[2] = .68f;
+        if (scenario == 25 || scenario == 27)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            for (unsigned i = 0; i < 160; ++i)
+                hull(-.75f + (i % 8) * .20f, .5f - i * .002f, i & 1 ? cool : shade);
+            if (recordMilliseconds)
+                *recordMilliseconds = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - start).count();
+        }
+        else
+        {
+        hull(-.52f, .4f, shade);
+        // An unrelated translucent draw can only be crossed by a disjoint hull.
+        hwglLoadIdentity();
+        hwglDisable(GL_DEPTH_TEST);
+        hwglEnable(GL_BLEND);
+        hwglBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        hwglColor4f(.85f, .30f, .15f, .75f);
+        hwglBegin(GL_TRIANGLES);
+        hwglVertex3f(-.65f, -.22f, 0);
+        hwglVertex3f(-.38f, -.22f, 0);
+        hwglVertex3f(-.52f, .2f, 0);
+        hwglEnd();
+        hwglEnable(GL_DEPTH_TEST);
+        hwglDisable(GL_BLEND);
+        if (scenario == 22) fleetSnapshot = gCommands.size();
+        if (scenario == 23)
+        {
+            hwglEnable(GL_TEXTURE_2D);
+            hwglBindTexture(GL_TEXTURE_2D, 0);
+        }
+        hull(scenario == 21 ? -.52f : .52f, 0, cool);
+        if (scenario == 24 || scenario == 26) fleetSnapshot = gCommands.size();
+        }
+        hwlegacyd3d12::endScene();
+    }
+    else if(scenario>=10) {
         hwglMatrixMode(GL_PROJECTION);hwglLoadIdentity();hwglMatrixMode(GL_MODELVIEW);hwglLoadIdentity();
         hwglDisable(GL_DEPTH_TEST);hwglDisable(GL_SCISSOR_TEST);
         if(scenario>10) {
@@ -106,10 +229,19 @@ static std::vector<unsigned char> draw(ID3D12Device *device,ID3D12CommandQueue *
     D3D12_RESOURCE_DESC desc={};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=32;desc.Height=32;desc.DepthOrArraySize=1;desc.MipLevels=1;
     desc.Format=kRasterTargetFormat;desc.SampleDesc.Count=1;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     ComPtr<ID3D12Resource> target;hr(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&target)),"target");
-    check(hwlegacyd3d12::renderFrameSnapshots(device,list.Get(),target.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE,32,32,gCommands.size(),nullptr,0),"production replay");
+    ComPtr<ID3D12Resource> snapshot;
+    hwlegacyd3d12::SnapshotCopyTarget copy = {};
+    if (fleetSnapshot)
+    {
+        hr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+            D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&snapshot)), "fleet snapshot");
+        copy = {snapshot.Get(), D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_STATE_COPY_SOURCE, fleetSnapshot};
+    }
+    check(hwlegacyd3d12::renderFrameSnapshots(device,list.Get(),target.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE,32,32,gCommands.size(),fleetSnapshot ? &copy : nullptr,fleetSnapshot ? 1 : 0),"production replay");
     checkAccounting(device);
     uploaded=gPersistentUploadBytes;
-    if(persistent && uploaded && r.geometryAllocator.active()) {
+    if(persistent && scenario < 20 && uploaded && r.geometryAllocator.active()) {
         const auto &entry=gCommands.back().immutableGeometry;
         check(entry->charge==128u*1024u && gPersistentGeometryStagingCharge==128u*1024u,
             "tiny entry must charge 128 KiB live GPU plus 128 KiB pending staging, not 384 KiB forever");
@@ -119,7 +251,7 @@ static std::vector<unsigned char> draw(ID3D12Device *device,ID3D12CommandQueue *
     heap.Type=D3D12_HEAP_TYPE_READBACK;desc={};desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;desc.Width=bytes;desc.Height=1;desc.DepthOrArraySize=1;desc.MipLevels=1;desc.SampleDesc.Count=1;desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     ComPtr<ID3D12Resource> output;hr(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&output)),"readback");
     D3D12_TEXTURE_COPY_LOCATION dst={},src={};dst.pResource=output.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=layout;
-    src.pResource=target.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    src.pResource=snapshot ? snapshot.Get() : target.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);hr(list->Close(),"close");ID3D12CommandList *lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);
     ComPtr<ID3D12Fence> fence;hr(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"fence");
     HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);hr(queue->Signal(fence.Get(),1),"signal");hr(fence->SetEventOnCompletion(1,event),"event");check(WaitForSingleObject(event,10000)==WAIT_OBJECT_0,"headless completion");CloseHandle(event);
@@ -127,6 +259,121 @@ static std::vector<unsigned char> draw(ID3D12Device *device,ID3D12CommandQueue *
     std::vector<unsigned char> pixels(32*32*8);
     for(unsigned y=0;y<32;++y)std::memcpy(pixels.data()+y*32*8,static_cast<unsigned char *>(mapped)+layout.Offset+y*layout.Footprint.RowPitch,32*8);
     output->Unmap(0,nullptr);hwglEndFrame();return pixels;
+}
+
+static void testReducedHullMesh()
+{
+    hwmodern::PersistentRasterData mesh;
+    constexpr unsigned side = 16;
+    mesh.vertices.resize(side * side);
+    for (unsigned y = 0; y < side; ++y)
+        for (unsigned x = 0; x < side; ++x)
+        {
+            auto &vertex = mesh.vertices[y * side + x];
+            vertex.position[0] = static_cast<float>(x);
+            vertex.position[1] = static_cast<float>(y);
+            vertex.position[3] = vertex.normal[2] = 1;
+            vertex.uv[0] = vertex.position[0] / (side - 1);
+            vertex.uv[1] = vertex.position[1] / (side - 1);
+            if (x + 1 < side && y + 1 < side)
+            {
+                const unsigned start = y * side + x;
+                mesh.indices.insert(mesh.indices.end(), {start, start + 1, start + side + 1,
+                    start, start + side + 1, start + side});
+            }
+        }
+    const auto reduced = hwmodern::buildReducedHullIndices(mesh);
+    check(!reduced.empty() && reduced.size() <= mesh.indices.size() / 2 && reduced.size() % 3 == 0,
+        "smooth mesh did not produce a useful reduced hull LOD");
+    const unsigned sourceCount = static_cast<unsigned>(mesh.vertices.size());
+    check(std::all_of(reduced.begin(), reduced.end(), [sourceCount](unsigned index) { return index < sourceCount; }),
+        "coarse LOD references a vertex outside the original material part");
+    for (unsigned i = 0; i < side; ++i)
+        for (unsigned edge : {i, i * side, side * side - 1 - i, (i + 1) * side - 1})
+            check(std::find(reduced.begin(), reduced.end(), edge) != reduced.end(), "LOD removed a material edge");
+}
+
+static void testShipIndirectStream(ID3D12Device *device, ID3D12CommandQueue *queue)
+{
+    using namespace hwlegacyd3d12;
+    check(initializeShipIndirect(device), "initialize fleet compute/indirect pipelines");
+    GpuFixedFunctionState inputs[10] = {};
+    for (auto &input : inputs)
+        input.mvpRows[0] = input.mvpRows[5] = input.mvpRows[10] = input.mvpRows[15] = 1;
+    inputs[1].mvpRows[3] = 5;
+    inputs[2].mvpRows[0] = inputs[2].mvpRows[5] = .15f;
+    inputs[3].mvpRows[11] = 5;
+    inputs[4] = inputs[2];
+    inputs[5].mvpRows[11] = -1.25f; // Near-plane intersection must survive at full LOD.
+    inputs[6].mvpRows[11] = -5;
+    inputs[7].mvpRows[3] = 1.25f; // Side-plane intersection must survive.
+    inputs[8].mvpRows[3] = 5;
+    inputs[9].mvpRows[7] = -5;
+
+    const std::vector<ShipIndirectGroup> groups = {
+        {{0, 0, 0}, 128, {.5f, .5f, .5f}, 128, 0, 8, 240, 120},
+        {{0, 0, 0}, 128, {.5f, .5f, .5f}, 128, 8, 2, 240, 120}
+    };
+    auto &fixedUpload = r.fixedStateUploads[r.activeSlot];
+    check(ensurePersistentVertexUpload(device, _countof(inputs) * fixedStateStride, fixedUpload),
+        "prepare existing raster fixed-state upload");
+    const std::vector<UINT> stateIndices = {9, 8, 7, 6, 5, 4, 3, 2, 1, 0};
+    for (size_t i = 0; i < stateIndices.size(); ++i)
+        std::memcpy(fixedUpload.mapped + stateIndices[i] * fixedStateStride, &inputs[i], sizeof(inputs[i]));
+    PreparedShipBatches result;
+
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> list;
+    hr(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)), "fleet compute allocator");
+    hr(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list)),
+        "fleet compute list");
+    dispatchShipIndirect(device, list.Get(), groups, stateIndices, fixedUpload.resource->GetGPUVirtualAddress(), result);
+    check(result.indirect != nullptr, "fleet compute did not emit a buffer");
+    const UINT bytes = result.visibleOffset + _countof(inputs) * sizeof(UINT);
+    D3D12_HEAP_PROPERTIES heap = {};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    auto buffer = result.indirect->GetDesc();
+    buffer.Width = bytes;
+    buffer.Flags = D3D12_RESOURCE_FLAG_NONE;
+    ComPtr<ID3D12Resource> readback;
+    hr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST,
+        nullptr, IID_PPV_ARGS(&readback)), "fleet command readback");
+    resourceBarrier(list.Get(), result.indirect, shipIndirectRead, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    list->CopyBufferRegion(readback.Get(), 0, result.indirect, 0, bytes);
+    resourceBarrier(list.Get(), result.indirect, D3D12_RESOURCE_STATE_COPY_SOURCE, shipIndirectRead);
+    hr(list->Close(), "close fleet compute list");
+    ID3D12CommandList *lists[] = {list.Get()};
+    queue->ExecuteCommandLists(1, lists);
+    ComPtr<ID3D12Fence> fence;
+    hr(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "fleet compute fence");
+    HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    hr(queue->Signal(fence.Get(), 1), "fleet compute signal");
+    hr(fence->SetEventOnCompletion(1, event), "fleet compute event");
+    check(WaitForSingleObject(event, 10000) == WAIT_OBJECT_0, "fleet compute timeout");
+    CloseHandle(event);
+
+    void *mapped = nullptr;
+    hr(readback->Map(0, nullptr, &mapped), "fleet command map");
+    const auto *data = static_cast<const unsigned char *>(mapped);
+    UINT counts[2], visible[5];
+    ShipIndirectDraw draws[3];
+    std::memcpy(counts, data + result.countsOffset, sizeof(counts));
+    std::memcpy(visible, data + result.visibleOffset, sizeof(visible));
+    std::memcpy(draws, data, sizeof(draws));
+    readback->Unmap(0, nullptr);
+    const UINT expected[] = {9, 7, 5, 4, 2};
+    check(counts[0] == 3 && counts[1] == 0, "GPU did not compact LOD draws or omit the off-screen batch");
+    check(std::equal(std::begin(expected), std::end(expected), visible), "GPU visibility changed surviving order");
+    check(draws[0].firstVisible == 0 && draws[0].draw.InstanceCount == 1 &&
+          draws[0].draw.IndexCountPerInstance == 240 && draws[0].draw.StartIndexLocation == 0,
+          "GPU did not keep the large hull at the full LOD");
+    check(draws[1].firstVisible == 1 && draws[1].draw.InstanceCount == 2 &&
+          draws[1].draw.IndexCountPerInstance == 120 && draws[1].draw.StartIndexLocation == 240,
+          "GPU did not select and merge reduced LOD hulls");
+    check(draws[2].firstVisible == 3 && draws[2].draw.InstanceCount == 2 &&
+          draws[2].draw.IndexCountPerInstance == 240 && draws[2].draw.StartIndexLocation == 0,
+          "GPU culled or reduced a hull intersecting a clip plane");
+    std::cout << "PASS: GPU culls all-offscreen batches, retains clip-plane intersections, and emits ordered full/reduced LOD draw runs.\n";
 }
 struct EffectGuideResult { std::vector<unsigned char> color, snapshot; std::vector<float> depth; };
 static EffectGuideResult drawEffectGuides(ID3D12Device *device, ID3D12CommandQueue *queue,
@@ -357,6 +604,7 @@ static void checkEffectGuides(ID3D12Device *device,ID3D12CommandQueue *queue) {
     std::cout<<"PASS: frame-generation FX MRT byte-identical base color, finite depth/orientation, alpha rejection, MIN selection, occlusion, GL_ONE emission, UI/ortho exclusion, stale validity and fenced resize/disable.\n";
 }
 int main()try{
+    hwmodern::activateAgilityRuntime();
     ComPtr<ID3D12Debug> debug;if(SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))debug->EnableDebugLayer();
     hwglResetAll();Fixture f;auto source=f.source();hwglRegisterImmutableMesh(&source);
     check(gImmutableMeshes.count(source.identity)==1,"immutable registration");
@@ -376,6 +624,9 @@ int main()try{
         }
     }
     check(device!=nullptr,"D3D12 high-performance hardware device");
+    const auto shaderModel = hwmodern::preferredShaderModel(device.Get());
+    std::cout << "D3D12 shader target: " << (shaderModel == hwmodern::ShaderModel::SM69 ? "6.9" :
+        shaderModel == hwmodern::ShaderModel::SM66 ? "6.6" : "compatibility") << '\n';
     D3D12_COMMAND_QUEUE_DESC qd={};ComPtr<ID3D12CommandQueue> queue;hr(device->CreateCommandQueue(&qd,IID_PPV_ARGS(&queue)),"queue");
     check(hwlegacyd3d12::initialize(device.Get(),32,32),"renderer initialize");
     unsigned long long firstUpload=0;
@@ -410,8 +661,9 @@ int main()try{
         hwModernTextReset();
         std::cout<<"PASS: actual Windows text rasterization and D3D12 pixels independent of inherited idle/fading hull material.\n";
     }
-    check(r.pipelines.size()>1 && r.legacyShaderCompilations==2,
-        "invariant shader pair was recompiled for different fixed-state PSOs");
+    check(r.pipelines.size() > 1 && r.legacyShaderCompilations ==
+        (shaderModel == hwmodern::ShaderModel::Compatibility ? 2u : 0u),
+        "raster pipelines did not use the selected shader path");
     const auto warmCharge=gPersistentGeometryCharge;
     check(gPersistentGeometryStagingCharge==0,"completed old staging was not retired with its slot");
     // Force the existing exact UPLOAD-heap fallback without exhausting memory
@@ -425,7 +677,7 @@ int main()try{
     const auto fallbackCpu=draw(device.Get(),queue.Get(),fallbackSource,fallbackFixture,fallbackShade,false,true,0,ignored);
     const auto fallbackGpu=draw(device.Get(),queue.Get(),fallbackSource,fallbackFixture,fallbackShade,true,true,0,fallbackUpload);
     check(fallbackCpu==fallbackGpu && fallbackUpload>0,"persistent upload-heap fallback pixels changed");
-    const auto &fallbackEntry=gImmutableMeshes[fallbackSource.identity].geometry.begin()->second;
+    const auto &fallbackEntry=gImmutableMeshes.at(fallbackSource.identity).runs.front().geometry[1];
     D3D12_HEAP_PROPERTIES fallbackHeap={};D3D12_HEAP_FLAGS fallbackFlags={};
     hr(fallbackEntry->vertices->GetHeapProperties(&fallbackHeap,&fallbackFlags),"fallback heap query");
     check(fallbackHeap.Type==D3D12_HEAP_TYPE_UPLOAD && gPersistentGeometryStagingCharge==0,
@@ -434,7 +686,7 @@ int main()try{
     hr(r.geometryAllocator.initialize(device.Get()),"restore allocator after fallback test");
     draw(device.Get(),queue.Get(),source,f,fallbackShade,true,true,0,ignored);
     check(gPersistentGeometryCharge==warmCharge,"fallback generation retained released charges");
-    auto oldEntry=gImmutableMeshes.at(source.identity).geometry.at(3u);
+    auto oldEntry=gImmutableMeshes.at(source.identity).runs.front().geometry[1];
     const auto evictionsBefore=gPersistentGeometryEvictions;
     check(reserveImmutableGeometry(kPersistentGeometryBudget-oldEntry->charge),"safe inactive cache eviction failed");
     check(gPersistentGeometryCharge==oldEntry->charge && gPersistentGeometryEvictions>evictionsBefore,
@@ -444,7 +696,8 @@ int main()try{
         "diagnostic getter does not report live charge");
     // Unregister/reuse the same address: new source generation must rebuild.
     hwglForgetImmutableMesh(source.identity);f.v[0].xyz[0]=-.4f;hwglRegisterImmutableMesh(&source);
-    check(gImmutableMeshes[source.identity].geometry.empty(),"pointer reuse retained old geometry");
+    const auto &freshRun = gImmutableMeshes.at(source.identity).runs.front();
+    check(!freshRun.geometry[0] && !freshRun.geometry[1], "pointer reuse retained old geometry");
     check(oldEntry->vertices&&oldEntry->data.vertices.empty(),"GPU lifetime lost or duplicate CPU vertices retained");
     auto invalidSource=source;invalidSource.vertices=nullptr;
     hwglRegisterImmutableMesh(&invalidSource);
@@ -456,6 +709,87 @@ int main()try{
     oldEntry.reset();
     check(gPersistentGeometryCharge==0 && gPersistentGeometryStagingCharge==0,"geometry charge leaked or underflowed after all owners retired");
     checkEffectGuides(device.Get(),queue.Get());
+    hwglRegisterImmutableMesh(&source);
+    HWLegacyShadeState shipShade = {};
+    shipShade.parameters[0] = 1;
+    shipShade.base[0] = .55f;
+    shipShade.base[1] = .2f;
+    shipShade.base[2] = .1f;
+    shipShade.base[3] = 1;
+    const bool indirectAvailable = gpuShipIndirectEnabled() && shaderModel != hwmodern::ShaderModel::Compatibility;
+    const char *fastHullSetting = std::getenv("HW_FAST_SHIP_HULL_RECORDING");
+    const bool testFastHull = !fastHullSetting || std::strcmp(fastHullSetting, "0") != 0;
+    for (unsigned scene = 20; scene <= 25; ++scene)
+    {
+        const auto individual = draw(device.Get(), queue.Get(), source, f, shipShade, true, true,
+            scene, ignored);
+        const auto instanced = draw(device.Get(), queue.Get(), source, f, shipShade, true, true,
+            scene, ignored, true);
+        check(individual == instanced, "fleet instancing changed raster pixels or snapshots");
+        check(std::any_of(instanced.begin(), instanced.end(),
+            [](unsigned char value) { return value != 0; }), "fleet comparison rendered nothing");
+        const auto stats = hwlegacyd3d12::lastShipRasterBatches;
+        const unsigned expected = scene == 25 ? 160 : scene == 20 || scene == 24 ? 2 : 0;
+        check(stats.draws == (expected > 0 ? 1u : 0u) && stats.instances == expected,
+            "fleet draw counts did not honor materials, overlap and snapshots");
+        if (scene == 25)
+            check(stats.indirectCalls == (indirectAvailable ? 1u : 0u), "fleet did not select the GPU indirect path or expected fallback");
+        if (testFastHull)
+        {
+            const auto fast = draw(device.Get(), queue.Get(), source, f, shipShade, true, true,
+                scene, ignored, true, true);
+            check(instanced == fast, "direct hull recording changed pixels or snapshots");
+            const auto fastStats = hwlegacyd3d12::lastShipRasterBatches;
+            check(fastStats.draws == stats.draws && fastStats.instances == stats.instances &&
+                  fastStats.indirectCalls == stats.indirectCalls,
+                "direct hull recording changed fleet batching");
+        }
+    }
+    std::cout << "PASS: 160 repeated opaque hull draws became one indexed instanced draw; exact pixel parity for distinct colors, FX overlap, material changes and snapshots.\n";
+    if (testFastHull)
+    {
+        Fixture materialFixture;
+        materialFixture.p[1].material = 1;
+        // Overlap the material runs so their order affects the faded pixels.
+        materialFixture.p[1].indices[1] = 1;
+        materialFixture.p[1].indices[2] = 2;
+        const auto materialSource = materialFixture.source();
+        const auto legacy = draw(device.Get(), queue.Get(), materialSource, materialFixture,
+            shipShade, true, true, 26, ignored, true);
+        const auto fast = draw(device.Get(), queue.Get(), materialSource, materialFixture,
+            shipShade, true, true, 26, ignored, true, true);
+        check(legacy == fast && std::any_of(fast.begin(), fast.end(), [](unsigned char v) { return v != 0; }),
+            "direct hull recording changed textured, clipped, or faded runs");
+        check(ignored == 0, "direct hull recording uploaded the same material run twice");
+
+        // Warm the command arenas before measuring. Alternate order to avoid
+        // attributing slot retirement or clock ramp-up to either recorder.
+        draw(device.Get(), queue.Get(), materialSource, materialFixture,
+            shipShade, true, true, 27, ignored, true);
+        draw(device.Get(), queue.Get(), materialSource, materialFixture,
+            shipShade, true, true, 27, ignored, true, true);
+        std::array<double, 7> legacyMs = {}, fastMs = {};
+        for (size_t pair = 0; pair < legacyMs.size(); ++pair)
+        {
+            for (unsigned position = 0; position < 2; ++position)
+            {
+                const bool measureFast = ((pair + position) % 2) != 0;
+                auto &milliseconds = measureFast ? fastMs[pair] : legacyMs[pair];
+                draw(device.Get(), queue.Get(), materialSource, materialFixture,
+                    shipShade, true, true, 27, ignored, true, measureFast, &milliseconds);
+            }
+        }
+        std::sort(legacyMs.begin(), legacyMs.end());
+        std::sort(fastMs.begin(), fastMs.end());
+        std::cout << "PASS: direct hull recording preserves 160-hull batching and exact pixels "
+            "for texture order, fading, clip planes, distinct colors, FX and snapshots.\n";
+        std::cout << "Warm 160-hull recording median (two runs each, CPU only), legacy="
+            << legacyMs[legacyMs.size() / 2] << " ms, direct="
+            << fastMs[fastMs.size() / 2] << " ms.\n";
+        hwglForgetImmutableMesh(materialSource.identity);
+    }
+    testReducedHullMesh();
+    if (indirectAvailable) testShipIndirectStream(device.Get(), queue.Get());
     ComPtr<ID3D12InfoQueue> info;
     if(SUCCEEDED(device.As(&info)))for(UINT64 index=0;index<info->GetNumStoredMessages();++index){
         SIZE_T bytes=0;info->GetMessage(index,nullptr,&bytes);std::vector<unsigned char> storage(bytes);

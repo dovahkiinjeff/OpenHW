@@ -13,6 +13,7 @@
 #include "glinc.h"
 static unsigned uploads,submits,draws,vertices,pushes,variant,which;static int identities[2];static unsigned char rgba[4*4*4];
 static unsigned deleted,unregistered;
+static unsigned long long submittedPart;
 void trRGBTextureDelete(udword texture){assert(texture);++deleted;}
 void hwModernGraphicsUnregisterSurfaceTexture(const void*id){assert(id==&identities[0]||id==&identities[1]);++unregistered;}
 const unsigned char*hwBadgePlayerPixels(unsigned slot,int local,unsigned*w,unsigned*h,const void**id){(void)slot;(void)local;*w=*h=4;*id=&identities[which];return rgba;}
@@ -23,7 +24,7 @@ int hwModernGraphicsIsRaytracingSceneOpen(void){return 1;}
 void hwModernGraphicsSubmitTriangleGeometryMaskedIdentified(const void*id,const float*p,unsigned nv,unsigned stride,const unsigned short*indices,unsigned nt,unsigned indexStride,unsigned v,const HWModernTriangleSurface*s,unsigned surfaceStride,const float m[16],const float color[3],unsigned mask,unsigned long long owner,unsigned long long part){unsigned i,j;(void)id;(void)indices;(void)indexStride;(void)surfaceStride;(void)m;(void)color;assert(owner==123&&part>0);assert(mask==1&&nv==nt*3&&v);variant=v;
  for(i=0;i<nv;i++){const float*at=(const float*)((const char*)p+i*stride);assert(at[0]>=-.001f&&at[0]<=100.001f&&at[1]>=-.001f&&at[1]<=100.001f&&at[2]>.02f);assert(fabsf(s[i/3].uv[(i%3)*2]-at[0]/100)<.00001f);assert(fabsf(s[i/3].uv[(i%3)*2+1]-(1-at[1]/100))<.00001f);}
  for(i=0;i<nt;i++){assert(s[i].materialIdentity==&identities[which]&&s[i].opacity==1);for(j=0;j<6;j++)assert(s[i].uv[j]>=-.00001f&&s[i].uv[j]<=1.00001f);}
- ++submits;}
+ submittedPart=part;++submits;}
 void hwglCaptureEngineIdle(float b){assert(b<0);}
 void hwglSurfaceMaterial(const void*id){assert(id==&identities[which]);}
 void hwglSurfaceEmission(float b){assert(b==0);}
@@ -49,6 +50,39 @@ int main(void){meshdata mesh={0};polygonobject*o=&mesh.object[0];vertexentry p[3
  for(i=0;i<3;i++){float x=i==1?2:-1,y=i==2?2:-1;p[i].x=x*100;p[i].y=y*100;p[i].iVertexNormal=i;normals[i].z=1;v[i].badgeUv[0]=x;v[i].badgeUv[1]=y;}
  part.vertexMask=16;part.vertexCount=3;part.vertices=v;part.indexCount=3;part.indices=indices;
  meshBadgeRegister(o,&part,0,1);meshBadgeDraw(o,0,1);assert(!submits);meshBadgeRegister(o,&part,1,1);meshBadgeDraw(o,0,1);assert(submits==1&&uploads==1&&draws==1&&vertices>=3&&!pushes);firstVariant=variant;
- meshBadgeDraw(o,0,1);assert(submits==2&&uploads==1);which=1;meshBadgeDraw(o,1,0);assert(submits==3&&uploads==2&&variant!=firstVariant);meshBadgeForget(&mesh);meshBadgeDraw(o,0,1);assert(submits==3);
- meshBadgeShutdown();assert(deleted==2&&unregistered==2);meshBadgeShutdown();assert(deleted==2);
+ meshBadgeDraw(o,0,1);assert(submits==2&&uploads==1);which=1;meshBadgeDraw(o,1,0);assert(submits==3&&uploads==2&&variant!=firstVariant);
+ {
+    meshdata otherMesh = {0};
+    polygonobject *other = &otherMesh.object[0];
+    const unsigned long long firstPart = submittedPart;
+    unsigned long long otherPart, replacementPart;
+    otherMesh.nPolygonObjects = 1;
+    *other = *o;
+    meshBadgeRegister(other, &part, 1, 1);
+    meshBadgeDraw(other, 1, 0);
+    otherPart = submittedPart;
+    assert(submits == 4 && otherPart != firstPart);
+
+    meshBadgeRegister(o, &part, 1, 1);
+    meshBadgeDraw(o, 1, 0);
+    replacementPart = submittedPart;
+    assert(submits == 5 && replacementPart != firstPart && replacementPart != otherPart);
+
+    meshBadgeForget(&mesh);
+    meshBadgeDraw(o, 1, 0);
+    assert(submits == 5);
+    meshBadgeDraw(other, 1, 0);
+    assert(submits == 6 && submittedPart == otherPart);
+
+    meshBadgeRegister(o, &part, 1, 1);
+    meshBadgeDraw(o, 1, 0);
+    assert(submits == 7 && submittedPart != replacementPart && uploads == 2);
+
+    meshBadgeShutdown();
+    meshBadgeDraw(o, 1, 0);
+    meshBadgeDraw(other, 1, 0);
+    assert(submits == 7 && deleted == 2 && unregistered == 2);
+    meshBadgeShutdown();
+    assert(deleted == 2);
+ }
  puts("Badge presentation: full-image selector fit, upright raster/DXR UVs, authored UV clipping, material replacement and cleanup passed.");return 0;}

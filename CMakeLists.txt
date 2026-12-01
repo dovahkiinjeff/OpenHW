@@ -384,6 +384,26 @@ if(HW_ENABLE_D3D12_BACKEND)
     endif()
 
     file(MAKE_DIRECTORY "${HW_GENERATED_DIR}/Modern")
+    set(HW_SHADER_VARIANTS_DIR "${HW_GENERATED_DIR}/Modern")
+    set(HW_SHADER_VARIANTS_HEADERS)
+    foreach(group IN ITEMS Raster Presenter EffectGuide Raytracing)
+        list(APPEND HW_SHADER_VARIANTS_HEADERS "${HW_SHADER_VARIANTS_DIR}/${group}ShaderVariants.h")
+    endforeach()
+    add_custom_command(OUTPUT ${HW_SHADER_VARIANTS_HEADERS}
+        COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+            -File "${HW_SOURCE_DIR}/tools/build_d3d12_shader_variants.ps1"
+            -Source "${HW_SOURCE_DIR}/src/Modern" -Output "${HW_SHADER_VARIANTS_DIR}"
+            -Compiler "${HW_DXC_EXECUTABLE}"
+        DEPENDS "${HW_DXC_EXECUTABLE}"
+            tools/build_d3d12_shader_variants.ps1 tools/presenter_shader_source.ps1
+            src/Modern/LegacyD3D12GL.cpp src/Modern/RasterMissionLightingShader.inc src/Modern/ShipIndirect.hlsl
+            src/Modern/ShipReflection.hlsli src/Modern/RemasteredSceneD3D12.inc
+            src/Modern/ModernGraphics.cpp src/Modern/GoodGodRaysShader.h
+            src/Modern/FrameGenerationCompositeShader.h src/Modern/FGEffectGuides.cpp
+            src/Modern/ModernRaytracing.hlsl src/Modern/MaterialMipFeedback.hlsl
+        COMMENT "Compiling Shader Model 6.9 and 6.6 renderer variants"
+        VERBATIM)
+    add_custom_target(hw_shader_variants DEPENDS ${HW_SHADER_VARIANTS_HEADERS})
     set(HW_DXR_SHADER_HEADER
         "${HW_GENERATED_DIR}/Modern/ModernRaytracingShader.h")
     add_custom_command(
@@ -548,6 +568,7 @@ if(HW_ENABLE_D3D12_BACKEND)
     if(HW_ENABLE_D3D12_NATIVE_RASTER)
         # Lossless vertex identity remapping only; triangle order is unchanged.
         add_library(hw_meshoptimizer STATIC
+            "${HW_SOURCE_DIR}/src/ThirdParty/meshoptimizer/src/simplifier.cpp"
             "${HW_SOURCE_DIR}/src/ThirdParty/meshoptimizer/src/indexgenerator.cpp"
             "${HW_SOURCE_DIR}/src/ThirdParty/meshoptimizer/src/allocator.cpp")
         target_compile_features(hw_meshoptimizer PUBLIC cxx_std_17)
@@ -683,6 +704,17 @@ target_link_libraries(homeworld PRIVATE
     user32
       winmm
       winhttp)
+
+set(HW_CATA_CALLBACK_SDK "" CACHE PATH "Unicorn SDK for local original Cataclysm callback builds")
+if(HW_CATA_CALLBACK_SDK)
+    target_sources(homeworld PRIVATE
+        "${HW_SOURCE_DIR}/src/Modern/CampaignGuest.cpp"
+        "${HW_SOURCE_DIR}/src/Modern/CampaignGuestAbi.cpp"
+        "${HW_SOURCE_DIR}/src/Modern/CataclysmMission03.cpp")
+    target_include_directories(homeworld PRIVATE "${HW_CATA_CALLBACK_SDK}/include")
+    target_link_libraries(homeworld PRIVATE "${HW_CATA_CALLBACK_SDK}/lib/unicorn.lib")
+    target_compile_definitions(homeworld PRIVATE HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
+endif()
 
 if(NOT HW_ENABLE_D3D12_NATIVE_RASTER)
     target_link_libraries(homeworld PRIVATE OpenGL::GL)
@@ -966,7 +998,8 @@ if(BUILD_TESTING)
         "${HW_SOURCE_DIR}/tests/SaveLayoutTests.c"
         "${HW_SOURCE_DIR}/src/Game/SaveGameLayout.c"
         "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutClassic.c"
-        "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutCataclysm01.c")
+        "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutCataclysm01.c"
+        "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutCataclysm02.c")
     get_target_property(_hw_save_includes homeworld INCLUDE_DIRECTORIES)
     get_target_property(_hw_save_defines homeworld COMPILE_DEFINITIONS)
     add_executable(ai_production_tests
@@ -1601,4 +1634,26 @@ if(BUILD_TESTING)
         target_link_options(navigation_ui_tests PRIVATE /OPT:REF)
     endif()
     add_test(NAME navigation_ui COMMAND navigation_ui_tests)
+endif()
+
+if(TARGET hw_shader_variants)
+    set(HW_D3D12_AGILITY_RUNTIME_DIR "${HW_SOURCE_DIR}/.deps/d3d12-agility" CACHE PATH
+        "Optional Agility 1.619 x64 runtime and license")
+    if(EXISTS "${HW_D3D12_AGILITY_RUNTIME_DIR}/D3D12Core.dll" AND
+       EXISTS "${HW_D3D12_AGILITY_RUNTIME_DIR}/LICENSE.txt")
+        add_custom_command(TARGET homeworld POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:homeworld>/D3D12"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${HW_D3D12_AGILITY_RUNTIME_DIR}/D3D12Core.dll"
+                "${HW_D3D12_AGILITY_RUNTIME_DIR}/LICENSE.txt" "$<TARGET_FILE_DIR:homeworld>/D3D12"
+            COMMENT "Staging the optional Direct3D 12 Agility runtime" VERBATIM)
+    endif()
+    foreach(target IN ITEMS homeworld renderer_smoke remastered_scene_smoke dx11_renderer_smoke
+            persistent_raster_tests raster_lighting_gpu_tests fg_effect_guides_tests
+            frame_generation_composite_d3d12_tests)
+        if(TARGET ${target})
+            add_dependencies(${target} hw_shader_variants)
+            target_include_directories(${target} PRIVATE "${HW_SHADER_VARIANTS_DIR}" "${HW_SOURCE_DIR}/src/Modern")
+        endif()
+    endforeach()
 endif()

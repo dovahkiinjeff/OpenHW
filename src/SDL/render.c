@@ -1,4 +1,5 @@
 #include "../Modern/DiagnosticPolicy.h"
+#include "../Modern/RenderCpuTimings.h"
 /*=============================================================================
     Name    : render.c
     Purpose : Render module initialization and render a specific scene.
@@ -89,6 +90,7 @@
 #include "Tweak.h"
 #include "Universe.h"
 #include "CataclysmDisguise.h"
+#include "PersistentMeshSource.h"
 #include "UnivUpdate.h"
 #include "utility.h"
 #if defined(HW_ENABLE_D3D12_DIAGNOSTICS) || defined(HW_ENABLE_D3D12_BACKEND)
@@ -3234,6 +3236,7 @@ void rndMainViewRenderFunction(Camera *camera)
     static real32 cameraOffset[3] = {0.0f, 0.0f, 0.0f};
     static bool32   cameraFloating = FALSE;
 
+    HW_RENDER_CPU_BEGIN(previousWorldPhase, HWRenderCpuWorldSetup);
     mouseCursorObjPtr  = NULL;               //Falko: got an obscure crash where mouseCursorObjPtr was mangled, will this work?
 
     dbgAssertOrIgnore(camera != NULL); //verify parameters
@@ -3506,6 +3509,12 @@ void rndMainViewRenderFunction(Camera *camera)
 
         g_WireframeHack = FALSE;
 
+#if HW_ENABLE_DIAGNOSTICS && defined(_WIN32) && defined(HW_ENABLE_D3D12_BACKEND)
+        HW_RENDER_CPU_SET(spaceobj->objtype == OBJ_ShipType ? HWRenderCpuShipSetup :
+            (spaceobj->objtype == OBJ_BulletType || spaceobj->objtype == OBJ_EffectType ||
+             spaceobj->objtype == OBJ_MissileType) ? HWRenderCpuProjectileEffects :
+            HWRenderCpuWorldObjects);
+#endif
         switch (spaceobj->objtype)
         {
             case OBJ_BulletType:                            //type bullet
@@ -3754,11 +3763,17 @@ dontdraw:
                                             }
                                             if (!disguiseMesh || morph > 0.25f)
                                             {
+                                            HW_RENDER_CPU_BEGIN(previousPosePhase, HWRenderCpuShipPose);
                                             meshSetEngineMaterialOwner(spaceobj);
                                             meshPrepareRemasteredShipPose(spaceobj,
                                                 ((Ship *)spaceobj)->bindings,
                                                 ((Ship *)spaceobj)->currentLOD,
                                                 (meshdata *)level->pData);
+                                            HW_RENDER_CPU_SET(HWRenderCpuShipHulls);
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+                                            const int previousHullDraw = hwglSetShipHullDraw(
+                                                !disguiseMesh && !g_WireframeHack);
+#endif
                                             if (((Ship *)spaceobj)->bindings != NULL)
                                             {
                                                 meshRenderShipHierarchy(((Ship *)spaceobj)->bindings,
@@ -3803,17 +3818,23 @@ dontdraw:
                                                 }
 #endif
                                             }
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+                                            hwglSetShipHullDraw(previousHullDraw);
+#endif
                                             meshSetEngineMaterialOwner(NULL);
                                             spaceobj->renderedLODs |= (1 << spaceobj->currentLOD);
 
+                                            HW_RENDER_CPU_SET(HWRenderCpuShipEffects);
                                             //navlights
                                             if (!bitTest(spaceobj->flags, SOF_Cloaked))
                                             {
                                                 RenderNAVLights((Ship*)spaceobj);
                                             }
+                                            HW_RENDER_CPU_END(previousPosePhase);
                                             }
                                             if (disguiseMesh)
                                             {
+                                                HW_RENDER_CPU_BEGIN(previousDisguisePhase, HWRenderCpuShipHulls);
                                                 meshSetEngineMaterialOwner(NULL);
                                                 if (morph > 0.0f)
                                                     meshRenderDisguiseMorph(disguiseMesh, disguiseColor,
@@ -3821,6 +3842,7 @@ dontdraw:
                                                         morphRadius, morph);
                                                 else
                                                     meshRender(disguiseMesh, disguiseColor);
+                                                HW_RENDER_CPU_END(previousDisguisePhase);
                                             }
                                         }
 
@@ -3908,6 +3930,7 @@ dontdraw:
                             g_ReplaceHack = FALSE;
                         }
 
+                        HW_RENDER_CPU_BEGIN(previousShipEffectsPhase, HWRenderCpuShipEffects);
                         {
                             udword index;
                             for (index = 0; index < 2; index++)
@@ -3966,6 +3989,7 @@ dontdraw:
                             }
                         }
                         rndUnFade();
+                        HW_RENDER_CPU_END(previousShipEffectsPhase);
                     }
                 }
                 else
@@ -4265,6 +4289,7 @@ renderDefault:
     //
     // minor renderlist (asteroid0 list)
     //
+    HW_RENDER_CPU_SET(HWRenderCpuWorldObjects);
     rndTextureEnable(FALSE);
     rndLightingEnable(FALSE);
     g_WireframeHack = FALSE;
@@ -4303,9 +4328,11 @@ renderDefault:
     rndLightingEnable(TRUE);
 
 #ifdef HW_ENABLE_D3D12_BACKEND
+    HW_RENDER_CPU_SET(HWRenderCpuOffscreenShadowScan);
     rndSubmitModernOffscreenShadowCasters(camera);
 #endif
 
+    HW_RENDER_CPU_SET(HWRenderCpuWorldFinish);
     //hyperspace
     hsStaticRender();
 
@@ -4329,6 +4356,7 @@ renderDefault:
     rndPostRenderDebug3DStuff(camera);
     primModeSet2();
     rndPostRenderDebug2DStuff(camera);
+    HW_RENDER_CPU_END(previousWorldPhase);
 }
 
 GLuint plug_handle = 0;
@@ -4976,7 +5004,9 @@ DEFINE_TASK(rndRenderTask)
         //default rendering scheme is primitives on. any
         //functions which want it off should set it back on when done
         tbEnsurePersistentInfo();
+        HW_RENDER_CPU_SET(HWRenderCpuRegions);
         regFunctionsDraw();                                 //render all regions
+        HW_RENDER_CPU_SET(HWRenderCpuLegacyFrame);
         primErrorMessagePrint();
         rndFrameCount++;                                    //update frame count
         //draw partial scissor window, if applicable

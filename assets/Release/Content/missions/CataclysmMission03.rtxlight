@@ -1,0 +1,26 @@
+RTXMISSIONLIGHTING 5
+missionTuning 0 100
+missionTuning 1 100
+missionTuning 2 110
+missionTuning 3 100
+missionTuning 4 120
+missionTuning 5 65
+missionTuning 6 65
+missionTuning 7 100
+missionTuning 8 100
+missionTuning 12 100
+missionTuning 13 100
+enabled 1
+sourceValid 1
+direction 0.265025258 0.939475954 0.217132822
+sunIntensity 1
+godRayStrength 3.099998
+godRayColorOverride 0
+godRayColor 1 1 1
+sourceColorScale 3.5345912 0.967361748 0
+ambientEnabled 1
+ambientScale 1
+ambientColorOverride 1
+ambientColor 3.1949687 1.88271558 0.542541802
+replaceMapLights 0
+lightCount 0

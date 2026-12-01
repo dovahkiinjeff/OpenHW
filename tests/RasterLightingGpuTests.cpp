@@ -4,6 +4,7 @@
 #include HW_RASTER_BASELINE_SOURCE
 #else
 #include "../src/Modern/LegacyD3D12GL.cpp"
+#include "../src/Modern/D3D12AgilityRuntime.h"
 #endif
 #include <d3d12sdklayers.h>
 #include "ResolvedSceneLighting.h"
@@ -22,6 +23,7 @@ if(channel!=hwmodern::RasterChannel::emission)return false;const auto found=mate
 bool read(std::uint64_t token,std::vector<unsigned char>&out){const auto found=pixels.find(token);if(found==pixels.end())return false;++reads;out.resize(found->second.size()*4);std::memcpy(out.data(),found->second.data(),out.size());return true;}
 }
 int main(int argc,char**argv)try {
+    hwmodern::activateAgilityRuntime();
     const bool parity=argc>1 && !std::strcmp(argv[1],"parity");
     const bool dense=argc>1 && !std::strcmp(argv[1],"dense");
     const bool regression=argc>1 && !std::strcmp(argv[1],"shadow-regression");

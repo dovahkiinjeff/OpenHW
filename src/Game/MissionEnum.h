@@ -25,17 +25,20 @@ typedef enum MissionEnum
     MISSION_5B_TURANIC_RAIDER_PLANETOID,
     MISSION_TUTORIAL,
     MISSION_CATA_1_HIIGARA,
-    MISSION_CATA_2_OUTSKIRTS
+    MISSION_CATA_2_OUTSKIRTS,
+    MISSION_CATA_3_ECCLESIAM,
+    MISSION_ENUM_COUNT
 } MissionEnum;
 
 static __inline int hwIsCataclysmMission(MissionEnum mission)
-{return mission==MISSION_CATA_1_HIIGARA || mission==MISSION_CATA_2_OUTSKIRTS;}
+{return mission >= MISSION_CATA_1_HIIGARA && mission <= MISSION_CATA_3_ECCLESIAM;}
 
 static __inline int hwCataclysmMissionNumber(MissionEnum mission)
 {
     switch (mission) {
         case MISSION_CATA_1_HIIGARA: return 1;
         case MISSION_CATA_2_OUTSKIRTS: return 2;
+        case MISSION_CATA_3_ECCLESIAM: return 3;
         default: return 0;
     }
 }
@@ -44,6 +47,8 @@ static __inline MissionEnum hwCataclysmAdjacentMission(MissionEnum mission, int 
 {
     if (mission == MISSION_CATA_1_HIIGARA && direction > 0) return MISSION_CATA_2_OUTSKIRTS;
     if (mission == MISSION_CATA_2_OUTSKIRTS && direction < 0) return MISSION_CATA_1_HIIGARA;
+    if (mission == MISSION_CATA_2_OUTSKIRTS && direction > 0) return MISSION_CATA_3_ECCLESIAM;
+    if (mission == MISSION_CATA_3_ECCLESIAM && direction < 0) return MISSION_CATA_2_OUTSKIRTS;
     return MISSION_ENUM_NOT_INITIALISED;
 }
 

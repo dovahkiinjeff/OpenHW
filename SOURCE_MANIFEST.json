@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.3",
+  "version": "1.4",
   "snapshot": "Full current engine, shaders, tests, dedicated server, importer, packaging tools and release profile",
   "excluded": [
     "retail archives/models/audio",
@@ -9595,6 +9595,16 @@
       "path": "assets/Release/Content/missions/CataclysmMission02.rtxmap",
       "size": 827,
       "sha256": "7ffb75a6f6be711764d28fdee1a5794287c9e9840c7b8e55fbe8c1ad4c7cf047"
+    },
+    {
+      "path": "assets/Release/Content/missions/CataclysmMission03.rtxlight",
+      "size": 590,
+      "sha256": "07fe3ee632d41a0597d9dbb2fab866ff7df1ff51ff151d589b764e10b1afec5a"
+    },
+    {
+      "path": "assets/Release/Content/missions/CataclysmMission03.rtxmap",
+      "size": 817,
+      "sha256": "68cda3398406a6c8697cc8f7d555ed61c13ea3f60fef27bd96cc700418bfed6d"
     },
     {
       "path": "assets/Release/Content/missions/mission01.rtxlight",
@@ -22768,13 +22778,13 @@
     },
     {
       "path": "assets/Release/content-inventory.json",
-      "size": 2769457,
-      "sha256": "eba8b14080a5f127801c58c110899df4fbd285e298669d175d74bdf2f87e63ed"
+      "size": 2699404,
+      "sha256": "5c0908c0c8eeef226a613b366221f340f56c3fa0d3c9c6a1a2830e168399b4a5"
     },
     {
       "path": "assets/Release/defaults.cfg",
-      "size": 3939,
-      "sha256": "1d7984a20517781518bb00aa2d0c75752b1dbfc5ed759579d198f6f55b65730b"
+      "size": 3750,
+      "sha256": "8af20ed74b9f1f0dd73edabbbcc9f16f70f21f11262793a98d00179adedfb37c"
     },
     {
       "path": "assets/Release/event-edits.json",
@@ -22793,8 +22803,8 @@
     },
     {
       "path": "assets/Release/mission-authoring.json",
-      "size": 6644,
-      "sha256": "1cc006c5636162fe17edb277bac2733b6d0491533886470c31a10429a22f52b5"
+      "size": 6454,
+      "sha256": "ac8be7ab42adee68a6659e798dbb1b68291f933944799602d4e3eebfa62ceb08"
     },
     {
       "path": "assets/Release/Presets/Parade-Kushan.cfg",
@@ -23068,8 +23078,8 @@
     },
     {
       "path": "CMakeLists.txt",
-      "size": 101504,
-      "sha256": "c15e4863c1b33d2e817d369c4ecd91f4c28f189e63e6340e3b5e5630e31469ff"
+      "size": 104886,
+      "sha256": "bfa8df4d594b067d6cd7d796bf02d21b6a9ede3570f906b599bf0652e658be9d"
     },
     {
       "path": "CMakePresets.json",
@@ -24112,6 +24122,16 @@
       "sha256": "632adb73f886e4dff7b9c62ef1fb8e195d8e140cc57168b0ea7b71af11c7ae55"
     },
     {
+      "path": "docs/contributor-notices/unicorn-engine-2.1.4-COPYING.txt",
+      "size": 17992,
+      "sha256": "6f04ae8364d0079a192b14635f4b1da294ce18724c034c39a6a41d1b09df6100"
+    },
+    {
+      "path": "docs/contributor-notices/unicorn-engine-2.1.4.md",
+      "size": 346,
+      "sha256": "70fa0497deef6a86163a74c280706136b05bd11dc16858ad1a0c3c9769090b99"
+    },
+    {
       "path": "docs/contributor-notices/website-javascript--types-trusted-types-2.0.7.txt",
       "size": 1161,
       "sha256": "7e48174e1ad73f9d1eae9b692708656d4f423aedb5c4dd8f820c0f1d1b324200"
@@ -24658,8 +24678,8 @@
     },
     {
       "path": "README.md",
-      "size": 40859,
-      "sha256": "d03400ef42493850074a4274322bafc41188ad07850b6c0c95f983e8db3ff731"
+      "size": 40589,
+      "sha256": "111454036a0f3bf487e316677ee1924f929961cf54b1a15fac9725160a2a8f04"
     },
     {
       "path": "RELEASE_NOTES_1.0.5.md",
@@ -24690,6 +24710,11 @@
       "path": "RELEASE_NOTES_1.3.md",
       "size": 1246,
       "sha256": "8546ce49757518d457f1c9e77cee2277b8d6e4a04e686e747931fd32ae3c9e01"
+    },
+    {
+      "path": "RELEASE_NOTES_1.4.md",
+      "size": 1531,
+      "sha256": "fbc15182a2047fd53915919c8670b9479dc34196f9190b2036be448b821e0f34"
     },
     {
       "path": "SECURITY.md",
@@ -24908,8 +24933,8 @@
     },
     {
       "path": "src/Game/AIPlayer.c",
-      "size": 72196,
-      "sha256": "a7d8caf2dcac8928bdf3e1100fc02eda70b01d4afa4e998b171931c7f811dd5c"
+      "size": 72189,
+      "sha256": "854d7eb967f798cb3786b21be3674466f5a084a5c231707a1599226440650e8c"
     },
     {
       "path": "src/Game/AIPlayer.h",
@@ -24938,8 +24963,8 @@
     },
     {
       "path": "src/Game/AIShip.c",
-      "size": 89291,
-      "sha256": "3d60ac308a4378db4e0389f8ea7571a72eb334ec13cad1c604bf778c3ebdd4ab"
+      "size": 89482,
+      "sha256": "de6fd99b36a010be634d4a1cd56f76fb0e4b9be80cd6f87bb7f40402a0e52350"
     },
     {
       "path": "src/Game/AIShip.h",
@@ -25063,8 +25088,8 @@
     },
     {
       "path": "src/Game/BackdropMapPolicy.h",
-      "size": 3295,
-      "sha256": "a8f68c457097cd4edcbe36371e32fb57b43a4425910e0c519dc38a3a671082f6"
+      "size": 3539,
+      "sha256": "22a92d4e7c3f8752a7e9cf1882b43559298b9867f650c13a039531a874c81106"
     },
     {
       "path": "src/Game/BadgePresentation.h",
@@ -25183,8 +25208,8 @@
     },
     {
       "path": "src/Game/CataclysmBuildList.inc",
-      "size": 770,
-      "sha256": "0b7286d8874d0cbc833005bcbaac725328dd4ab402998a83416c34056bab57c1"
+      "size": 842,
+      "sha256": "47d5ead6d3f6aef44e39777c3b0353f2a4ba0a945fa53c64c3d25913492d836b"
     },
     {
       "path": "src/Game/CataclysmCameraSnap.inc",
@@ -25193,13 +25218,13 @@
     },
     {
       "path": "src/Game/CataclysmCampaign.c",
-      "size": 11684,
-      "sha256": "90c6ad044333fedd4d0e5792d12cbb577b186cee80168ff89d57cfc8d1295b5e"
+      "size": 14857,
+      "sha256": "b9c88ee32ec8aecafcb1109b70cd58ce0b543191ffc34efa34532655485b6c36"
     },
     {
       "path": "src/Game/CataclysmCampaign.h",
-      "size": 2699,
-      "sha256": "fcda420030fe6c8b6ae681a54af33387564ab119861ccbd02cc229e798d01e04"
+      "size": 2934,
+      "sha256": "7281282fa6b28148f0b608ed02e83eb863a3a4328939962be1e27e60b28639b3"
     },
     {
       "path": "src/Game/CataclysmCombat.c",
@@ -25218,13 +25243,13 @@
     },
     {
       "path": "src/Game/CataclysmDisguise.c",
-      "size": 11359,
-      "sha256": "f4c3c44bea01c309f8744041f7b4fa4911bebff03f4941ef4b5388923e964647"
+      "size": 16533,
+      "sha256": "7656217e8172ed29e1fe2d5c282a1df4d4255f368e84da452330b47c324fe9fa"
     },
     {
       "path": "src/Game/CataclysmDisguise.h",
-      "size": 692,
-      "sha256": "d3ac511c3a9b8bfaa23acd4d90cc5e31899ddb5260bbfc5a177296f7d26f6e0e"
+      "size": 1473,
+      "sha256": "027bb76b65bbdc488ab457dd35316c1afa37ec8c2a6e0e93be768640b446ab3f"
     },
     {
       "path": "src/Game/CataclysmDock.inc",
@@ -25283,8 +25308,8 @@
     },
     {
       "path": "src/Game/CataclysmMissionSupport.inc",
-      "size": 9113,
-      "sha256": "60206a9856f88b16417b977632b95713eb2d5bde3ed9c60888f09e47d6cfece0"
+      "size": 10167,
+      "sha256": "52f811da99848d15ed3cb314e8e7088d814bd36cb8eff21f25b27476bbd68886"
     },
     {
       "path": "src/Game/CataclysmMissionVectors.inc",
@@ -25318,13 +25343,13 @@
     },
     {
       "path": "src/Game/CataclysmResearchIdentity.inc",
-      "size": 2038,
-      "sha256": "8fe15f0ff2d02972d6f063b63a8bce356c1eb6ac883e19a470cda1ff07aa7648"
+      "size": 2285,
+      "sha256": "21c4cf56b3fb3c2d754606da641eee6a159279c7ba31dc0fe8c9ddab27ff408d"
     },
     {
       "path": "src/Game/CataclysmResearchStatics.inc",
-      "size": 849,
-      "sha256": "67bfb57b4a934708ac113892a291fdb32b142e9b3bede941097ac77b22d8c444"
+      "size": 1222,
+      "sha256": "10a8bf87f33c3a577ef9862a180626cc0d8b7e8a823ae3e92940df0cfd2ac6c5"
     },
     {
       "path": "src/Game/CataclysmSalvage.c",
@@ -25338,23 +25363,23 @@
     },
     {
       "path": "src/Game/CataclysmScriptBridge.c",
-      "size": 33456,
-      "sha256": "4d4ffe08b547c2464dcd4361ecfca0b293d37b833850ede3f81098c5e4e170a8"
+      "size": 38899,
+      "sha256": "b9ce36c008afd5d5fb13b94e9009824d0541a0828545e0bce3dc238203ddbfab"
     },
     {
       "path": "src/Game/CataclysmSelectionSpeech.inc",
-      "size": 2547,
-      "sha256": "75f5a2f0007da66d85af85440719c3fd4213bc71d2bd707c6c5edde99e4ed197"
+      "size": 3219,
+      "sha256": "6237c70f96aa55dfe5911ce2a577e8315a8e1d3d3cbabd70b8609bd5dc2b00b8"
     },
     {
       "path": "src/Game/CataclysmShips.c",
-      "size": 17092,
-      "sha256": "8034585889ccc1a52d4bd03e8f097024c6bfcad5b351354a6e4daa11bcedfe78"
+      "size": 17387,
+      "sha256": "6afc45e83d541be1446cd3e3e19f304d4e8b277de197efffdc76fbcf709530f8"
     },
     {
       "path": "src/Game/CataclysmShips.h",
-      "size": 1364,
-      "sha256": "3d57e05da75b969d399ca4d1072306ef1a40879f4bcacf2d63fe0d144bb09c37"
+      "size": 1363,
+      "sha256": "7d2ad6df54d9445a15412b8b4ac751bcf0a38fa7094f06a11d92f8c48232022f"
     },
     {
       "path": "src/Game/CataclysmSlipgateRecord.h",
@@ -25493,8 +25518,8 @@
     },
     {
       "path": "src/Game/CommandLayer.c",
-      "size": 337732,
-      "sha256": "c4d2983dcb2286a9dadbc90a7d2fc459fb96fb10b7177cd3b853c7cfbb95bfd9"
+      "size": 338071,
+      "sha256": "28d1ecbf7dff6fa3e22686d33ca74ff6ea519864ab67070987a2453ad06449c8"
     },
     {
       "path": "src/Game/CommandLayer.h",
@@ -25513,8 +25538,8 @@
     },
     {
       "path": "src/Game/CommandWrap.c",
-      "size": 21529,
-      "sha256": "305f9f6ff32cf205c7658faa03b84d5087b7f89ab4938988b24bfe760df22c20"
+      "size": 21528,
+      "sha256": "0f3fdf98cee9f38faabe8e59f79731d3b5b2f6dd023a65676be2757f93f6da8a"
     },
     {
       "path": "src/Game/CommandWrap.h",
@@ -25528,8 +25553,8 @@
     },
     {
       "path": "src/Game/ConsMgr.c",
-      "size": 168869,
-      "sha256": "11e0deec553ab5288ac4d879d81b8ba41c86626817589bc19403b5626c12e98d"
+      "size": 169497,
+      "sha256": "8f894f56a35e6d655890e6b5059e2df969108fa4d3abddbebad8ede0a4ab2479"
     },
     {
       "path": "src/Game/ConsMgr.h",
@@ -25583,8 +25608,8 @@
     },
     {
       "path": "src/Game/Dock.c",
-      "size": 262072,
-      "sha256": "5127bea0a87aede41c3f52d0879d4ab267c240f1cb46fad32574eb1e094cd28c"
+      "size": 262137,
+      "sha256": "b82575edbb21e845e4fd3220c42a94ade7c12a9eac95f341fe0c9aa4ba5a4570"
     },
     {
       "path": "src/Game/Dock.h",
@@ -25713,13 +25738,13 @@
     },
     {
       "path": "src/Game/Formation.c",
-      "size": 155568,
-      "sha256": "a6baf0d5a4d4ca74cebc6c4d9ff56531be2f9311af20feb6da4b7ebd34838401"
+      "size": 155561,
+      "sha256": "a32625e501349b7861cc4107055f65783d74b26173d6b9830f255e20755a188d"
     },
     {
       "path": "src/Game/Formation.h",
-      "size": 8738,
-      "sha256": "cfed3a27bb483f498d3e6fa68c95cc815f208b5528596869c6badf249469f22d"
+      "size": 8769,
+      "sha256": "6995fcaa9fdea1e675c22680181a3a207c2683517f6e6749920443aa9b4a8577"
     },
     {
       "path": "src/Game/FormationDefs.h",
@@ -25883,13 +25908,13 @@
     },
     {
       "path": "src/Game/KAS.c",
-      "size": 44295,
-      "sha256": "e1335b60c495c18c8299fb09f27dfada90c20d8b9521bf2e2de8dca389a3b8f8"
+      "size": 44394,
+      "sha256": "f375056e7fc17ce2dbef81bf3c586f5f29aa282536cc7ec861f6e079e9fbe89c"
     },
     {
       "path": "src/Game/KAS.h",
-      "size": 3549,
-      "sha256": "e62e47c9895a438356e3687ba73bd82c9c3817a460597a8d207cfcc26edb74c6"
+      "size": 3566,
+      "sha256": "3a92639bb0f2087584022b59b18c38ca6421eedd12197eece82e96148ee20723"
     },
     {
       "path": "src/Game/KASFunc.c",
@@ -25968,8 +25993,8 @@
     },
     {
       "path": "src/Game/LevelLoad.c",
-      "size": 90758,
-      "sha256": "565f2c7411f97b59b5654e4568be5a60af44686aa1c65ff48de12c43d050ee7c"
+      "size": 91011,
+      "sha256": "2ed9ba0f0e53589a58fecc13deb0e037bed9720ea229066906a10204c47566f2"
     },
     {
       "path": "src/Game/LevelLoad.h",
@@ -26083,8 +26108,8 @@
     },
     {
       "path": "src/Game/Mesh.c",
-      "size": 217372,
-      "sha256": "2d3f5984f1b6feca562ca75b32507acd6ae0938036dd828d86da49fdb4e83010"
+      "size": 219251,
+      "sha256": "d1f37523d1dc7d21758530596fb9b7e453a898d1ae6183c6638b84c317b6ce04"
     },
     {
       "path": "src/Game/Mesh.h",
@@ -26103,8 +26128,8 @@
     },
     {
       "path": "src/Game/MeshBadgeOverlay.c",
-      "size": 6617,
-      "sha256": "03d173544361f6de518180b76b3438438b901c8b24fd3527edaca36d06dafa22"
+      "size": 7515,
+      "sha256": "97b266a76263ca6442770c3dfcd6a4f9427595ea702ac4703943bb303e9c4a90"
     },
     {
       "path": "src/Game/MeshBadgeOverlay.h",
@@ -26115,6 +26140,11 @@
       "path": "src/Game/MeshMenuPreview.inc",
       "size": 3613,
       "sha256": "bfba7c93ce2fa45d9a7c881e37c6bdc861627885d2e86d148718641f09018575"
+    },
+    {
+      "path": "src/Game/MeshPersistentRaster.h",
+      "size": 1270,
+      "sha256": "5fbebffdc4d0986f41b39aefb04a0e575df806abed90797352250c313997b561"
     },
     {
       "path": "src/Game/MeshSurfaceCache.inc",
@@ -26148,8 +26178,8 @@
     },
     {
       "path": "src/Game/MissionEnum.h",
-      "size": 1639,
-      "sha256": "16b3d402d3b6d4f49dba45c4bca934f54bd5d1c435040b5e1a7d0da3b82849e7"
+      "size": 1936,
+      "sha256": "6c534bcd375c93982ee5d4a9892f3840a4c6bbd98ceb056211b98e0ac42ac3ef"
     },
     {
       "path": "src/Game/MissionStartLaunchPolicy.h",
@@ -26203,8 +26233,8 @@
     },
     {
       "path": "src/Game/ModernMissionBackdrop.c",
-      "size": 69178,
-      "sha256": "8fcd263d2f5d60306384da5bc6b067b749c0cfb1586b05335eb1f5b08683d33e"
+      "size": 69408,
+      "sha256": "053625fc2bd5c215fa53af046af175a625f486cc1a736588b2f247519740cd13"
     },
     {
       "path": "src/Game/ModernMissionBackdrop.h",
@@ -26253,8 +26283,8 @@
     },
     {
       "path": "src/Game/ModernUI.c",
-      "size": 441218,
-      "sha256": "a759e472d8b909bfbf9e4f95c951c68fe32d57e1933d2f9f210fa7dc40745da2"
+      "size": 442164,
+      "sha256": "67659603233994fed4f93bcfe278b46b55995b7605222ffaa4796d3931b7997a"
     },
     {
       "path": "src/Game/ModernUI.h",
@@ -26373,13 +26403,13 @@
     },
     {
       "path": "src/Game/NIS.c",
-      "size": 219357,
-      "sha256": "9cb3405cda9a84c365e06da0e7d74a573b73126f856a75441576c7e5bbfe4c1e"
+      "size": 222659,
+      "sha256": "43526e67ecccd9b0405fdd40522ac1f77a42e51e4d5e9937a98433585dfc4e8d"
     },
     {
       "path": "src/Game/NIS.h",
-      "size": 22117,
-      "sha256": "cd1a56ce92108d81bdc5fee248864f41276db842074382ffd3a3dffbade2efb7"
+      "size": 22156,
+      "sha256": "215319d5a6249ffcac3efd4c92128d4f29c377017cd6a84b1c4b09ec39122130"
     },
     {
       "path": "src/Game/NisFadePolicy.h",
@@ -26423,8 +26453,8 @@
     },
     {
       "path": "src/Game/Particle.c",
-      "size": 113492,
-      "sha256": "a66cb6c531dd809c0077fd1794efbd3b804c67662735f7b3d3774c7386a64a1d"
+      "size": 113737,
+      "sha256": "53c8c6255182cbf266af46bcaee8bd186082e29708d44cd14e24b10136b5b633"
     },
     {
       "path": "src/Game/Particle.h",
@@ -26448,8 +26478,8 @@
     },
     {
       "path": "src/Game/PiePlate.c",
-      "size": 47948,
-      "sha256": "10a01c4838d68f611176eb4704c9fb57871dee9ebb86f5082f4323f97f67ba8d"
+      "size": 49257,
+      "sha256": "eae95ff62d88b8cd7eaff2b038e8e54c270f942bf3ef2888f3f62554da187368"
     },
     {
       "path": "src/Game/PiePlate.h",
@@ -26548,8 +26578,8 @@
     },
     {
       "path": "src/Game/RemasteredMeshBridge.c",
-      "size": 15283,
-      "sha256": "f6731bf2e4f21195251be3ef3e8c122263e1675fa52564c705c898ae49701541"
+      "size": 14389,
+      "sha256": "1d32f555d22d05180fc85be05906ee77d727203dea6600acc9f1ef19d511b95a"
     },
     {
       "path": "src/Game/RemasteredMusicPaths.h",
@@ -26603,8 +26633,8 @@
     },
     {
       "path": "src/Game/ResearchGUI.c",
-      "size": 88129,
-      "sha256": "b5bfb9d19c3d886612223061e6638f6ab4991c3e1b76794ae2532f89dfd694c4"
+      "size": 88216,
+      "sha256": "b802574c674eb39c0dc2fdcea0dd90727d261bb19f6acc0b2a3e0809311125d3"
     },
     {
       "path": "src/Game/ResearchGUI.h",
@@ -26628,8 +26658,8 @@
     },
     {
       "path": "src/Game/SaveGame.c",
-      "size": 122110,
-      "sha256": "57a611ad867e63d2e8ece4199a49ddd92f2a85bb895ce2461c34bc484d29e349"
+      "size": 122054,
+      "sha256": "b40e74cd33cc4b1a4c3764716c4ab542fb58955ceb99e00fe086b644782837d1"
     },
     {
       "path": "src/Game/SaveGame.h",
@@ -26638,13 +26668,13 @@
     },
     {
       "path": "src/Game/SaveGameLayout.c",
-      "size": 2086,
-      "sha256": "e7bc600d4f6d16bbb294a7f4e39e981a9a7991cd4945fb5a8c4c8fe252a5cebc"
+      "size": 2109,
+      "sha256": "5ad20d6a92cbff8124b304c0df5e9eccfd54a37cf8eb299ba1756971226e6b8c"
     },
     {
       "path": "src/Game/SaveGameLayout.h",
-      "size": 1002,
-      "sha256": "432f027d13b8b04d4dedbaed767fdc216a71a3bf3aeb717e608a94153e2e3b3f"
+      "size": 1053,
+      "sha256": "1428915fc6e37e14030017cc5073068824abad97a6485935b4816018fbf4c657"
     },
     {
       "path": "src/Game/SaveGameLayout.inc",
@@ -26655,6 +26685,11 @@
       "path": "src/Game/SaveGameLayoutCataclysm01.c",
       "size": 206,
       "sha256": "aad45fd5056551d2a683e7e494ce03122380acf7533892398e252dbf93b6d5aa"
+    },
+    {
+      "path": "src/Game/SaveGameLayoutCataclysm02.c",
+      "size": 194,
+      "sha256": "9d9320489eec587aced939bc60934de953b8ff55bb6060142f2731b7d1c6a875"
     },
     {
       "path": "src/Game/SaveGameLayoutClassic.c",
@@ -26683,8 +26718,8 @@
     },
     {
       "path": "src/Game/Select.c",
-      "size": 127124,
-      "sha256": "f08a82f5022803caa4c77ee6a5472f78be6cc68e4cbb20ab71137037a91c5ebd"
+      "size": 127388,
+      "sha256": "cec407047647daf4638ff531e42e255a347cc497d37b649da88bba19654465fc"
     },
     {
       "path": "src/Game/Select.h",
@@ -26693,8 +26728,8 @@
     },
     {
       "path": "src/Game/Sensors.c",
-      "size": 201438,
-      "sha256": "90a1633ce572811f521eaf8a8e2cbae1d5dd62eec67eb36aa876352dc8d6f373"
+      "size": 202404,
+      "sha256": "4bea633c84d1f9e8a9eabbbcd9dccdba8c4db030ab4a321aca8a15c809aad745"
     },
     {
       "path": "src/Game/Sensors.h",
@@ -26813,8 +26848,8 @@
     },
     {
       "path": "src/Game/ShipSelect.c",
-      "size": 68687,
-      "sha256": "454c7dd5810ddfff578f72292d428111ca38ad886a16681fb95d854d39969597"
+      "size": 69126,
+      "sha256": "0bc1a17e32f2799fbcf33d7e6cac2c2f8a98364556c2a011ff3876ee5e061246"
     },
     {
       "path": "src/Game/ShipSelect.h",
@@ -26833,13 +26868,13 @@
     },
     {
       "path": "src/Game/SinglePlayer.c",
-      "size": 165616,
-      "sha256": "6e65ab76c35fdf12d5225f93af4f26b3bcf49c3047178db6b0b6a0504c071d5c"
+      "size": 169604,
+      "sha256": "4849575fa603bdb24805ccc23439271917bcd366768290e181d95d197b7157d0"
     },
     {
       "path": "src/Game/SinglePlayer.h",
-      "size": 8386,
-      "sha256": "41b94f39e49340f1d3001cb888d8e2732f118fa22fda0e8b3812be18ca83c868"
+      "size": 8479,
+      "sha256": "2da4cbed236e495b9ed0b0cf7595ccd3d51def7f6a137776932e09c84b4532f4"
     },
     {
       "path": "src/Game/SoundEvent.c",
@@ -26848,8 +26883,8 @@
     },
     {
       "path": "src/Game/SoundEvent.h",
-      "size": 6892,
-      "sha256": "bb779f41c7b094a0aea7e54955e4973b2460f7f92d4010e61e229d0092ee56c9"
+      "size": 6955,
+      "sha256": "758f790e1df86931828dcf5a8da427bddca1d3b0d369b831aa387eaa0e5c27ce"
     },
     {
       "path": "src/Game/SoundEventDefs.h",
@@ -26858,8 +26893,8 @@
     },
     {
       "path": "src/Game/SoundEventPlay.c",
-      "size": 14143,
-      "sha256": "1087bb3e7472c5b3075420a4515cbe0342caa7794b0f6f66ea6fa8bc9e719a58"
+      "size": 14500,
+      "sha256": "34a966e5ffcd0d789a735b48e52ab4ac19908a23e6477ce4c06782367d6e5085"
     },
     {
       "path": "src/Game/SoundEventPrivate.h",
@@ -26888,13 +26923,13 @@
     },
     {
       "path": "src/Game/SpaceObj.h",
-      "size": 81393,
-      "sha256": "769f5d965c4ede7c619570307e5001ca7b2f937ed118da10f38bfa444910d617"
+      "size": 81615,
+      "sha256": "03b06b036c3976756303a3de56edd6e35abdaf5eec0f3cfaa0cc97b66b767b96"
     },
     {
       "path": "src/Game/SpeechEvent.c",
-      "size": 110612,
-      "sha256": "7e550ac46e8519bcab0539d41cdecea23b14b2aa3852e5e9886f0555ead56a05"
+      "size": 110651,
+      "sha256": "10e70b7a8ea0913bd8b654982a6136b960551d66556f09833d494736dd713dde"
     },
     {
       "path": "src/Game/SpeechEvent.h",
@@ -27158,8 +27193,8 @@
     },
     {
       "path": "src/Game/Universe.c",
-      "size": 254053,
-      "sha256": "98cbbfe0c81b874c88169ba0c33f41b39bbfa91a394fec2d8bc916d6bafd724d"
+      "size": 254346,
+      "sha256": "5c4cc468bbdbc0fac997c7404205245e0da127cbb214bbcc45f0736796cacbf4"
     },
     {
       "path": "src/Game/Universe.h",
@@ -27168,8 +27203,8 @@
     },
     {
       "path": "src/Game/UnivUpdate.c",
-      "size": 294111,
-      "sha256": "2625b9fd6f74f399304d56dd57385aa6662cf6a1b9fe5a429f8d30bf32fc92cf"
+      "size": 294726,
+      "sha256": "7d5c3179d2f70c91a88ebf3db749faa27706707ab8c859f727ec3b98ed2bc223"
     },
     {
       "path": "src/Game/UnivUpdate.h",
@@ -27372,14 +27407,34 @@
       "sha256": "77a80fd7594fb2e2f02d766779c0d4751fa74f86b66f2a88c41d7e93e0f1aa32"
     },
     {
+      "path": "src/Modern/CampaignGuest.cpp",
+      "size": 8976,
+      "sha256": "206fece50157b416f4a092741fa91284b0475d52749e70438a2de3c6b02f6af6"
+    },
+    {
+      "path": "src/Modern/CampaignGuest.h",
+      "size": 1423,
+      "sha256": "e1477becccc6aadcbe91079d18cf17ce98f13f1680ff902b044708f3892678d3"
+    },
+    {
+      "path": "src/Modern/CampaignGuestAbi.cpp",
+      "size": 3875,
+      "sha256": "9311d2e52aa2a7dbcb697365f7d691f48045119c9aa2e3fa38e1ea6c2666a4a6"
+    },
+    {
+      "path": "src/Modern/CampaignGuestAbi.h",
+      "size": 1143,
+      "sha256": "582fdbdcce3ab85f78effa0a9ee899ab13a8b893681cc48c9e1f2730446af863"
+    },
+    {
       "path": "src/Modern/CataclysmData.cpp",
-      "size": 42537,
-      "sha256": "e06e429b29848a1574d3cd1bd1ecca76d80826aa1af735f5bc775ebaef2f1fb9"
+      "size": 42908,
+      "sha256": "0841c7bc54a8aa94dc95c25c2625307df98a6234723f3d0e819964958ac74fd6"
     },
     {
       "path": "src/Modern/CataclysmData.h",
-      "size": 3913,
-      "sha256": "aeb37bcb97ab8dffd86685fbf7853c9db60dfc96828e9933498cb64d2ece11f2"
+      "size": 3969,
+      "sha256": "a99eb2423a1950050df01bfda5c7cdcf182f99d9b16e3c89674d7fb09a4b407f"
     },
     {
       "path": "src/Modern/CataclysmEnergyFx.inc",
@@ -27397,9 +27452,19 @@
       "sha256": "f5d85ba13e512d85d7db441e7944891a0d8d2d4072fad1afe9c32d44ef02ad47"
     },
     {
+      "path": "src/Modern/CataclysmMission03.cpp",
+      "size": 6519,
+      "sha256": "2d1c7abc40da0c16ea22cb639dcca8fe2a5300eaed73296b3ea3df73b61c443a"
+    },
+    {
+      "path": "src/Modern/CataclysmMission03GuestAbi.inc",
+      "size": 5969,
+      "sha256": "523207057c79efe02ad0ad0ad17fc1d03b92f22777ef784c7b8ae0cf587974db"
+    },
+    {
       "path": "src/Modern/CataclysmScriptBridge.h",
-      "size": 1298,
-      "sha256": "6d3a48b5ec7d34d55466818d0e8889db4541306f90f2167a98781e48555ee223"
+      "size": 1575,
+      "sha256": "cbdd2b1fa755feecdf8abe426aa9481e295153ba90595f3749b5d6a016fb18f6"
     },
     {
       "path": "src/Modern/CataclysmScriptIds.h",
@@ -27415,6 +27480,16 @@
       "path": "src/Modern/CloudRenderSettings.h",
       "size": 3423,
       "sha256": "9068b268d47836130a718d3c608bc511888b26d8b3996a59532ba63ba73ea303"
+    },
+    {
+      "path": "src/Modern/D3D12AgilityRuntime.h",
+      "size": 1840,
+      "sha256": "caca0761d643f5c4bac312eebb2733b302a4713168ffb65866cc121df29e60a0"
+    },
+    {
+      "path": "src/Modern/D3D12ShaderVariants.h",
+      "size": 2295,
+      "sha256": "2eaeb849919508bb108e6d5f1f4485ac4a00641980f54f17226a02d4e62b44b5"
     },
     {
       "path": "src/Modern/DiagnosticPolicy.h",
@@ -27443,8 +27518,8 @@
     },
     {
       "path": "src/Modern/FGEffectGuides.cpp",
-      "size": 19544,
-      "sha256": "bfeee1d6a1ad233b75c41bb240ee80862c3561ad578e9e2fd4e46f7cfb7d93f0"
+      "size": 20169,
+      "sha256": "1d4a9a02ad4b8ceb03086c2f3df8ebc01fe45c8ed8f2dc6e84dd5d771d190019"
     },
     {
       "path": "src/Modern/FGEffectGuides.h",
@@ -27463,8 +27538,8 @@
     },
     {
       "path": "src/Modern/FrameGenerationComposite.inc",
-      "size": 6302,
-      "sha256": "01a5d7cce962b650314307bd1d9cdb3cac8a7dbfa77b70ab85fcad12f3394ffa"
+      "size": 6939,
+      "sha256": "b6d56344c590e8fe28c68870f238a8e474ac2c4059d53db131cb854715df64ed"
     },
     {
       "path": "src/Modern/FrameGenerationCompositeShader.h",
@@ -27508,8 +27583,8 @@
     },
     {
       "path": "src/Modern/LegacyD3D12GL.cpp",
-      "size": 193836,
-      "sha256": "4fcb73ae8629cbc0047702e39a2726c691c3eefe81098a72d36c664d38a00a28"
+      "size": 208235,
+      "sha256": "4898ecf37412783cda8b4fa66de6fe75146f41f51adf08c60cf9771bc6640a23"
     },
     {
       "path": "src/Modern/LegacyD3D12GL.h",
@@ -27568,8 +27643,8 @@
     },
     {
       "path": "src/Modern/ModernGraphics.cpp",
-      "size": 494083,
-      "sha256": "e1b05bc7f1f2184006a367dd2440c236e51fc599bb416249cf5bbe5198737c66"
+      "size": 502410,
+      "sha256": "ffe0b859d1f9c5a71f20b321ce1ef083d31f003a81aaf13462b96811c9fd57cc"
     },
     {
       "path": "src/Modern/ModernGraphics.h",
@@ -27578,8 +27653,8 @@
     },
     {
       "path": "src/Modern/ModernRaytracing.cpp",
-      "size": 184841,
-      "sha256": "58e00f4b24e9534266724c2843fb6f8711d770f6cee7212ea2c2d318979b9096"
+      "size": 185822,
+      "sha256": "1d2aaeac7a7c1fd5ee869c2a03974dbe4e56af09faaafb586c361127ef837bad"
     },
     {
       "path": "src/Modern/ModernRaytracing.h",
@@ -27673,13 +27748,13 @@
     },
     {
       "path": "src/Modern/PersistentMeshSource.h",
-      "size": 1517,
-      "sha256": "32572cc77f9e2504d19b141ba0d50799becdfcf85d1ae1b0b9b072474e28e852"
+      "size": 2146,
+      "sha256": "67a1d600ed0ec420d315e057544a6d14f2ca227b44135e542de1fce0daf76ac6"
     },
     {
       "path": "src/Modern/PersistentRasterGeometry.h",
-      "size": 4601,
-      "sha256": "45c4157d21905de4e84cbd752325ae9d4d87f869ceebfa80e3a6528463d87ccc"
+      "size": 6007,
+      "sha256": "42b78d58e49cace623132758962f16334a74c445568189ab3c23c34e70747a48"
     },
     {
       "path": "src/Modern/PreparedMaterialCache.h",
@@ -27763,8 +27838,8 @@
     },
     {
       "path": "src/Modern/RemasteredSceneD3D12.inc",
-      "size": 9750,
-      "sha256": "315a9c87338e2cc7fc78813713ffd40b5b80ad715fa28b7d70ea349cc01032e5"
+      "size": 10179,
+      "sha256": "4b8c5f1634407bcab5c878ce7edc36c1b143637c4e2117bb7689d24de6aeb1ec"
     },
     {
       "path": "src/Modern/RemasteredSceneTypes.h",
@@ -27852,6 +27927,11 @@
       "sha256": "a4b45acba174191235755b16d33a097c2248b44d0f76091211eb0c25cdc0c1ac"
     },
     {
+      "path": "src/Modern/RenderCpuTimings.h",
+      "size": 1357,
+      "sha256": "a82f42fbe7093ef9c171f7abf496354257eb4d2cc3d282c26b202696678b53c1"
+    },
+    {
       "path": "src/Modern/ReplacementTextureStorage.h",
       "size": 1121,
       "sha256": "44c07ebeacd4f94e00f8d092e8796cfe345cac70545b77008dd32c51f1bb9962"
@@ -27872,6 +27952,11 @@
       "sha256": "3d54aebf5dec477464193e4a63aff4e9947af9f4811c92f49d0578324db67431"
     },
     {
+      "path": "src/Modern/ShadowDefaults.h",
+      "size": 640,
+      "sha256": "b7c05e689faaa68db4ff7fa4776c149bf8bd0eca17eae549c1bd631863eb92f3"
+    },
+    {
       "path": "src/Modern/ShipAuthoringObj.cpp",
       "size": 4944,
       "sha256": "a6aea31d97af64115920c12a748557cb2c332001b7241d2538789ca9d38f52e9"
@@ -27880,6 +27965,21 @@
       "path": "src/Modern/ShipAuthoringObj.h",
       "size": 691,
       "sha256": "069b0724ba1abc8d4dad60f6010a8bd5ba9b2cfb05c27310aa1cfc0897f14502"
+    },
+    {
+      "path": "src/Modern/ShipIndirect.hlsl",
+      "size": 4247,
+      "sha256": "deb86fee79d7c50c4eaa7c360d3aea8f9b8ae722afe9e2eeedc76f61e5e7010f"
+    },
+    {
+      "path": "src/Modern/ShipIndirect.inc",
+      "size": 6180,
+      "sha256": "b8cde4ca25f14d9ada6ec55d5be81a0b1857a454ec456b570ae639b13d28f6a3"
+    },
+    {
+      "path": "src/Modern/ShipRasterBatches.inc",
+      "size": 14109,
+      "sha256": "d0d44fe54d33ba5c12f298751e6ca0f90857fe77abafcd51940232b1a341e069"
     },
     {
       "path": "src/Modern/ShipReflection.hlsli",
@@ -28093,8 +28193,8 @@
     },
     {
       "path": "src/SDL/main.c",
-      "size": 100812,
-      "sha256": "6026ab9ebd5a3ed06fe21182eccbedc1df06837bdb9ac50893ed3eef5a2b331f"
+      "size": 101196,
+      "sha256": "5727e1fee8485358de958537a84d5ecf0c81370be5c5f48352df293d1c24fbac"
     },
     {
       "path": "src/SDL/main.h",
@@ -28103,13 +28203,13 @@
     },
     {
       "path": "src/SDL/mainrgn.c",
-      "size": 249375,
-      "sha256": "262d6f29bf86f4d9188b0c33b742c971a07ccad749885d25a01db29d9a01a9da"
+      "size": 253673,
+      "sha256": "4bd4cd00c4da48d648d33f76cbda5de41aeb6bdaf06749488698bfc3ab383e06"
     },
     {
       "path": "src/SDL/mainrgn.h",
-      "size": 7115,
-      "sha256": "c0e0e04811f233775b5ede46d3f734243ce18ce9c3ae6f7d544ea8141ac83108"
+      "size": 7166,
+      "sha256": "ae958c61e066995e44be50b5815b98fd2fa474cc54a13efe59f6f3e5a9712fdb"
     },
     {
       "path": "src/SDL/mainswitches.h",
@@ -28213,8 +28313,8 @@
     },
     {
       "path": "src/SDL/render.c",
-      "size": 224989,
-      "sha256": "8a82753133166de8fbdb064012829fca2dd4a54ae8da27379831f04411404669"
+      "size": 226914,
+      "sha256": "5693e26ecd6acf76b0d62c94566dc4c8e4ffa7c9bbfb271180c3f4ed7b709539"
     },
     {
       "path": "src/SDL/render.h",
@@ -28348,8 +28448,8 @@
     },
     {
       "path": "src/SDL/utility.c",
-      "size": 187104,
-      "sha256": "4521a559eed576ce9d0eb7179273ebeb74e7a102072d030ae117bfa648606f65"
+      "size": 187206,
+      "sha256": "ce34d2664e874d5ca723ed7dbed8110abd01773de0dc95599cdc6c3f70fb6f7e"
     },
     {
       "path": "src/SDL/utility.h",
@@ -28380,6 +28480,11 @@
       "path": "src/Ships/Carrier.h",
       "size": 922,
       "sha256": "91b78d095d1a94d03e61d1887186935cec2700e010a477df29b59742dccc8f30"
+    },
+    {
+      "path": "src/Ships/CataclysmShips.def",
+      "size": 2162,
+      "sha256": "d2b8a9554a3524dfce941f019e0d21346cf17ee8df7a4cf681989d007b7ba3d0"
     },
     {
       "path": "src/Ships/CloakGenerator.c",
@@ -28763,8 +28868,8 @@
     },
     {
       "path": "src/Ships/ShipDefs.h",
-      "size": 3540,
-      "sha256": "164b6ed93934936f6818a0a56b12f616a0841a303769c819a9116803930803b5"
+      "size": 3546,
+      "sha256": "fa29548c7ef891027885f7dd9000b8c4a150b2a44f54b17a4f716544f4a8cad5"
     },
     {
       "path": "src/Ships/Ships.h",
@@ -28862,9 +28967,14 @@
       "sha256": "20867376a8e83fa7dc2eb3a87770d82a1d7e1e114be7c4ad4845ca9666ba371c"
     },
     {
+      "path": "src/ThirdParty/meshoptimizer/src/simplifier.cpp",
+      "size": 103870,
+      "sha256": "b1eaac72c40c674b7d79aab9dda137371d619621a6ee9cfbaf1a6c1b323df8ee"
+    },
+    {
       "path": "src/ThirdParty/meshoptimizer/UPSTREAM.json",
-      "size": 695,
-      "sha256": "4537d25301cfebfc6cbaadc1ee9fb0543a2eeec2e942fc9b0984f5cb9f5290d6"
+      "size": 833,
+      "sha256": "bc34a6c9dffe8f45fc89bd92823a6775d9252465a5debf97146d7d20955d4b3b"
     },
     {
       "path": "src/ThirdParty/OpenMWVolumetricClouds/manifest.json",
@@ -28938,13 +29048,13 @@
     },
     {
       "path": "tests/BackdropMapPolicyTests.c",
-      "size": 3857,
-      "sha256": "e7a3c723d02bfbb1cadbaae73e15d8d2dbf084abe90946d1200891a9ee2a3298"
+      "size": 4622,
+      "sha256": "efafbdcd8cbc7b0a5e4a5726dabb0e8c8adb77e0dfbe532f684a863fb41741f3"
     },
     {
       "path": "tests/BadgeOverlayTests.c",
-      "size": 5156,
-      "sha256": "8a70ce7f6c9836ec47d0ee74a98246e17e7d63299ca4c089a61e491508edd19e"
+      "size": 6170,
+      "sha256": "d643854c1aafdc759b15f32a4751f02635ab2f9c4af2d49fe6a26d7cb4a36823"
     },
     {
       "path": "tests/BenchmarkCaptureTests.cpp",
@@ -28968,8 +29078,8 @@
     },
     {
       "path": "tests/CataclysmBuildResearchTests.c",
-      "size": 2791,
-      "sha256": "559410d767f77339e05113fd486939ec7b064980b3425abb66baaa3190d12506"
+      "size": 3300,
+      "sha256": "17f93d38f46da4dcb298670f233bbb6c8b644c75c1574398f9c97b34c66f0e19"
     },
     {
       "path": "tests/CataclysmCameraSnapTests.c",
@@ -28983,8 +29093,8 @@
     },
     {
       "path": "tests/CataclysmDataTests.cpp",
-      "size": 44773,
-      "sha256": "2ad25fc78c489b43c9c113ea6ba17ca01b3eb2e8938469791ca0b7e8f86ac013"
+      "size": 47937,
+      "sha256": "9157fab6ad87eb9ca6b8fd6454303c7d3e7869632ea177e4b27a24ca22cbcf97"
     },
     {
       "path": "tests/CataclysmDockingTests.c",
@@ -29008,8 +29118,8 @@
     },
     {
       "path": "tests/CataclysmMissionSupportTests.c",
-      "size": 14105,
-      "sha256": "4276977cb04354ddcca1a499ca8351ee540686fd89d21176efd7147540a9597a"
+      "size": 15441,
+      "sha256": "02de75dda3302c57146cf46e2c45c391f9ff79bade9116aeee1b6c281c273a9b"
     },
     {
       "path": "tests/CataclysmMissionVectorTests.c",
@@ -29038,8 +29148,8 @@
     },
     {
       "path": "tests/CataclysmSelectionSpeechTests.c",
-      "size": 4047,
-      "sha256": "842a9aae6577c023f44e00c49df2690ac5f23646c7306e798570b6cffbfd4ca8"
+      "size": 4595,
+      "sha256": "7678fee918d32ae66721df822f9ebb2746fbd4310789b4d406019c04fd00a4bc"
     },
     {
       "path": "tests/CataclysmUpgradeTests.c",
@@ -29128,8 +29238,8 @@
     },
     {
       "path": "tests/FGEffectGuidesTests.cpp",
-      "size": 31771,
-      "sha256": "77b1be7b9d3ea692389adaf7b41b52d62745d7f82aaf4b3d294df3d5f8658724"
+      "size": 31860,
+      "sha256": "25c6a34605c5cb7664277834f88cabb899191ae1f449bc8bccf7868e80894d8f"
     },
     {
       "path": "tests/FormationSpreadTests.c",
@@ -29138,8 +29248,8 @@
     },
     {
       "path": "tests/FrameGenerationCompositeD3D12Tests.cpp",
-      "size": 9704,
-      "sha256": "55e47c174ce81897cf7743918f5b1ef02914828b812b6a1d3190b5a8a3841e34"
+      "size": 10025,
+      "sha256": "24a5326d4891d5fe6bb9fc5ca8deab813097b82c6899fc9d463f7705864b0768"
     },
     {
       "path": "tests/FrameGenerationCompositeGpuTests.cpp",
@@ -29398,8 +29508,8 @@
     },
     {
       "path": "tests/PersistentRasterTests.cpp",
-      "size": 38042,
-      "sha256": "61af8036c05fcfb5ce5cac7c2be7cc43a8019ecf62c4c877bb5a207e68f93a39"
+      "size": 56230,
+      "sha256": "ab2335b86a31daee5fb52d3ce0395afb4f29822b3aa9dfa4ee2f3a3509f9bdf1"
     },
     {
       "path": "tests/PilotCollisionTests.c",
@@ -29423,8 +29533,8 @@
     },
     {
       "path": "tests/RasterLightingGpuTests.cpp",
-      "size": 29547,
-      "sha256": "3e671e05f92e7dcd9e5bfb59aa0fed886d8dc9d2824c4b928b40111a6fabeb5b"
+      "size": 29636,
+      "sha256": "5d55d3c4f57ffc69427d586d7a730ed5102acdb01c85106dc8bba41200c7a0ee"
     },
     {
       "path": "tests/RemasteredAudioDecodeTests.cpp",
@@ -29483,8 +29593,8 @@
     },
     {
       "path": "tests/SaveLayoutTests.c",
-      "size": 5200,
-      "sha256": "187d67c3d00e2da3d61d19a820c8c397169044065b67e1de5daa0b75c702b46b"
+      "size": 5241,
+      "sha256": "b8608bb1a22c08c6c38b95e08a963a1dba660ce1192f34765975000b72f06830"
     },
     {
       "path": "tests/SensorTextTestStubs.c",
@@ -30192,6 +30302,11 @@
       "sha256": "47515df3a989fbe6a11797d1bde65976664ccc53f39dc5db1e622a0a84ce110f"
     },
     {
+      "path": "tools/build_d3d12_shader_variants.ps1",
+      "size": 7057,
+      "sha256": "3480dc565b7c16845b9a2488fd8ed4304c5ad018384e39f781c801657a0541e9"
+    },
+    {
       "path": "tools/build_launcher_theme.py",
       "size": 2021,
       "sha256": "19bdde0801e4abc9f67d04fa298faab6659760051e053e7b81b6baeffab8c0fc"
@@ -30288,8 +30403,8 @@
     },
     {
       "path": "tools/export_release_source.py",
-      "size": 6612,
-      "sha256": "fb4c7fb0ac0ca2a54c000417b9628b7af51f49d758022dd20eee1fed15a95b34"
+      "size": 6619,
+      "sha256": "4283ddb0c969cefefafba1db66b7e0de53240e303c7186e6feddaf695179f511"
     },
     {
       "path": "tools/extract_classic_big.py",
@@ -30878,8 +30993,8 @@
     },
     {
       "path": "tools/launcher_settings.py",
-      "size": 83199,
-      "sha256": "02a606939d52349cf1addfabedc3f6ac4ee2adfff617baf87bf8d28771c44bf2"
+      "size": 83202,
+      "sha256": "c8fd86d62c34c85c736142cc5484a94493486822a26ca88744e717537a8e9b86"
     },
     {
       "path": "tools/measure_installer_disk.py",
@@ -30918,8 +31033,8 @@
     },
     {
       "path": "tools/openhw_launcher.py",
-      "size": 13347,
-      "sha256": "ed3a73ad25b418612e58b924fcfde0086c3095dfc92af62ac844cf71d2fa9c39"
+      "size": 13344,
+      "sha256": "47a8b15b27a8bcbcaf715a8559ccc5f5736661a7e9820b65ee972ba608fa6d80"
     },
     {
       "path": "tools/openhw_launcher_ui.py",
@@ -30948,8 +31063,8 @@
     },
     {
       "path": "tools/openhw_updater.py",
-      "size": 40721,
-      "sha256": "43fa061a12e0046f61eca0f5a181c215c71a9971ed296d36973a4f48474790d9"
+      "size": 40855,
+      "sha256": "83eaec94af812387418dd183bdb1b7a1039cad2e21d0541e656f3a90bae5397a"
     },
     {
       "path": "tools/openhw_weapon_presentation.py",
@@ -30993,8 +31108,8 @@
     },
     {
       "path": "tools/package_updater.py",
-      "size": 8638,
-      "sha256": "fee0da7703dfe9aca1d2c6c32f820e9662278a51a502b911e5b7513b35015e46"
+      "size": 9001,
+      "sha256": "276cb0833e0258e2601152f2ce8e1dc9e84d167d7bc1f39f644a68f96ab13f88"
     },
     {
       "path": "tools/plan_kushan_hod_bindings.py",
@@ -31078,8 +31193,8 @@
     },
     {
       "path": "tools/release_mission_authoring.py",
-      "size": 4861,
-      "sha256": "7ced5ac815f7f1c3ad55aee7d13cf5a104f9792d9a3d913929b7df7223bb65a2"
+      "size": 4862,
+      "sha256": "7f352033eb7452f503ff36660c7a2fd0bca54b19ab2d81c0e8300cd5f1a9187f"
     },
     {
       "path": "tools/release_patch.py",
@@ -31218,8 +31333,8 @@
     },
     {
       "path": "tools/renderer_smoke.cpp",
-      "size": 65706,
-      "sha256": "bf6e5e7410722474dcc337a6d49d77a03796e2464b3785bb8c6ab66f9dac68f0"
+      "size": 65795,
+      "sha256": "c36879f715fff05739568a874192f579e718816e0ddd9be9a9cb74b73af837df"
     },
     {
       "path": "tools/repair_installed_reflections.py",
@@ -31373,8 +31488,8 @@
     },
     {
       "path": "tools/stage_release.py",
-      "size": 8442,
-      "sha256": "5173c85c714416410a8079eb17e646fc71833fb981b7fab1852928fc764b3f34"
+      "size": 9135,
+      "sha256": "4c7135eefe0804d5a65dd3aea1cac83a1e2f59de47be8a3f4417177b28adc800"
     },
     {
       "path": "tools/stage_research_station_native.py",
@@ -31383,8 +31498,8 @@
     },
     {
       "path": "tools/stage_somtaaw_strikecraft_materials.py",
-      "size": 5017,
-      "sha256": "678a04ea9cad4aceefd1551fa56273d839020d0ebd85584acc3c3ff23c7ef9db"
+      "size": 8397,
+      "sha256": "c4061d18a68ac01c11f56eac0d7220782125ea95f9d57db1fe2310fb30b852e5"
     },
     {
       "path": "tools/stage_taiidan_native.py",
@@ -31433,8 +31548,8 @@
     },
     {
       "path": "tools/UpdaterVersion.h",
-      "size": 99,
-      "sha256": "37d33e1ef4fa085b2dfbc4fe13c2a55cb79b889758f26c1780fa43589aa19c84"
+      "size": 93,
+      "sha256": "4a6fbf759e68a0c2c549c3182f03c250e2e403ef25faf05447fce2b943027dd1"
     },
     {
       "path": "tools/validate_presenter_shaders.ps1",
@@ -31448,8 +31563,8 @@
     },
     {
       "path": "updates/stable.json",
-      "size": 5681,
-      "sha256": "340855fc1e9a8ec094944a4e6a2c7a2e90c65d685e54bcae96318b0fd52f7183"
+      "size": 6417,
+      "sha256": "3fa8dd35140e1af08404741cf9bf9030b18f4dbce05520c9fd76a25270da865c"
     },
     {
       "path": "vcpkg.json",
@@ -31458,8 +31573,8 @@
     },
     {
       "path": "Windows/bootstrap.ps1",
-      "size": 12839,
-      "sha256": "ba278eab8bed7550bbbad36063794ce7dd17c31b4668c498301da778307e52db"
+      "size": 14338,
+      "sha256": "da3ac16428a2eef5ad293ad57e603d14ada0da1496a0c2f94585d3f88c56bbe3"
     },
     {
       "path": "Windows/build-release.ps1",

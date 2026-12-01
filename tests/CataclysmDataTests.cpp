@@ -47,9 +47,20 @@ int main(int argc,char** argv){
         require(hwCampaignMissionPaths(MISSION_CATA_2_OUTSKIRTS,0,missionDirectory,sizeof(missionDirectory),missionFile,sizeof(missionFile)) &&
             std::string(missionDirectory)+missionFile=="Cataclysm\\SinglePlayer\\Mission02\\Mission02.mission",
             "Cataclysm Mission 2 resolved into the HW1 campaign namespace");
+        require(hwCampaignMissionPaths(MISSION_CATA_3_ECCLESIAM,0,missionDirectory,sizeof(missionDirectory),missionFile,sizeof(missionFile)),
+            "Cataclysm Mission 3 path did not fit production buffers");
+        const std::string mission3Directory=missionDirectory;
+        const std::string mission3Path=mission3Directory+missionFile;
+        require(mission3Path=="Cataclysm\\SinglePlayer\\Mission03\\Mission03.mission",
+            "Cataclysm Mission 3 resolved into the HW1 campaign namespace");
+        require(MISSION_CATA_1_HIIGARA==19 && MISSION_CATA_2_OUTSKIRTS==20 &&
+            MISSION_CATA_3_ECCLESIAM==21 && MISSION_CATA_3_ECCLESIAM<MISSION_ENUM_COUNT,
+            "Cataclysm mission IDs changed or cannot be saved");
         require(hwCataclysmAdjacentMission(MISSION_CATA_1_HIIGARA, 1) == MISSION_CATA_2_OUTSKIRTS &&
             hwCataclysmAdjacentMission(MISSION_CATA_2_OUTSKIRTS, -1) == MISSION_CATA_1_HIIGARA &&
-            hwCataclysmAdjacentMission(MISSION_CATA_2_OUTSKIRTS, 1) == MISSION_ENUM_NOT_INITIALISED &&
+            hwCataclysmAdjacentMission(MISSION_CATA_2_OUTSKIRTS, 1) == MISSION_CATA_3_ECCLESIAM &&
+            hwCataclysmAdjacentMission(MISSION_CATA_3_ECCLESIAM, -1) == MISSION_CATA_2_OUTSKIRTS &&
+            hwCataclysmAdjacentMission(MISSION_CATA_3_ECCLESIAM, 1) == MISSION_ENUM_NOT_INITIALISED &&
             hwCataclysmAdjacentMission(MISSION_1_KHARAK_SYSTEM, 1) == MISSION_ENUM_NOT_INITIALISED,
             "Cataclysm's jump crossed into the Homeworld campaign or missed its next level");
         struct {char directory[32];unsigned guard;} small={{0},0x12345678};
@@ -115,6 +126,18 @@ int main(int argc,char** argv){
                     "Noncanonical Taiidan hull was redirected to a native package");
         if(argc>1){
             require(hwCataDataOpen(argv[1],error,sizeof(error))!=0,error);
+            for (const char *path : {"nis/n01.nis", "nis/n01.script", "nis/nislet01.nis",
+                                     "btg/nis01.btg", "race_derelict/dbuoy.shp",
+                                     "race_derelict/dfirstplanet.shp", "race_derelict/nislightsource1.shp",
+                                     "race_derelict/nislightsource2.shp", "race_derelict/nislensflaresource1.shp",
+                                     "resources/asteroids/asteroid0.shp", "resources/asteroids/asteroid3.shp"}) {
+                require(hwCataDataView(path, &size) && size > 0, path);
+            }
+            for (unsigned row : {343u, 344u, 345u, 346u, 701u, 213u}) {
+                CataSpeechPhrase phrase{};
+                require(hwCataSpeechPhrase(row,0,&phrase,error,sizeof(error)) && phrase.count>0,
+                    "Owned prologue speech did not resolve");
+            }
             for (const char *name : {"Mission02.mission", "ResourceSphere_1.missphere",
                                      "ResourceSphere_2.missphere", "ResourceSphere_3.missphere", "Decorations"}) {
                 const auto source = std::string("Cataclysm\\SinglePlayer\\Mission02\\") + name;
@@ -158,6 +181,8 @@ int main(int argc,char** argv){
             require(hwCataTechnologyAbilityMask(6)==0x40000u && hwCataTechnologyAbilityMask(7)==0x80000u &&
                 hwCataTechnologyAbilityMask(24)==0x18u && hwCataTechnologyAbilityMask(25)==0x20u,
                 "Original research-to-ability mapping changed");
+            require(hwCataTechnologyIndex("TECH_MISSILE") >= 0 && hwCataResearchDuration("TECH_MISSILE") == 150,
+                "Owned single-player Missile Launcher technology is missing or has an unexpected duration");
             require((hwCataShipAllowedUpgradeMask(14)&0xc0000u)==0xc0000u &&
                 !(hwCataShipAllowedUpgradeMask(14)&0x20u),"Worker hull upgrade permissions changed");
             require(hwCataShipAllowedUpgradeMask(122)==0,"Pod acquired player ability permissions");
@@ -222,6 +247,18 @@ int main(int argc,char** argv){
             }
             require(lowerEngineMeshes==5,"Owned lower-engine mesh load did not cover all levels");
             require(hwCataDataView(missionPath.c_str(),&size)!=nullptr && size>0,"Production startup path could not open owned Mission 1");
+            require(hwCataDataView(mission3Path.c_str(),&size)!=nullptr && size>0,
+                "Production startup path could not open owned Mission 3");
+            require(hwCataDataView((mission3Directory+"ResourceSphere_1.missphere").c_str(),&size)!=nullptr && size>0,
+                "Owned Cataclysm Mission 3 resource sphere is missing");
+            require(hwCataDataView("Cataclysm/BTG/Mission03.btg",&size)!=nullptr && size>0 &&
+                hwCataDataView("Cataclysm/HSF/Mission03.hsf",&size)!=nullptr && size>0,
+                "Owned Cataclysm Mission 3 backdrop or lighting is missing");
+            require(hwCataCompatibleShipView("Cataclysm/RACE_DERELICT/dEcclesiam.shp",&size)!=nullptr && size>0,
+                "Production loader could not open the Ecclesiam's owned ship definition");
+            require(hwCataDataView("Cataclysm/RACE_DERELICT/dEcclesiam.lod",&size)!=nullptr && size>0 &&
+                hwCataDataView("Cataclysm/RACE_DERELICT/dEcclesiam/Rl0/LOD0/dEcclesiam.mex",&size)!=nullptr && size>0,
+                "The Ecclesiam's owned model or collision metadata is missing");
             auto originalLabel=hwCataOriginalText(0x008c83a8);
             require(originalLabel && std::string(originalLabel)=="DestroyBombers","Owned executable campaign text layout differs from recovery");
             require(hwCataOriginalText(0x008c7f90) && !_stricmp(hwCataOriginalText(0x008c7f90),"hyperspace"),

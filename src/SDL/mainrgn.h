@@ -150,6 +150,7 @@ void mrNeutralTactics(char *string, featom *atom);
 void mrAgressiveTactics(char *string, featom *atom);
 void mrOpenFormationSubmenuAt(sdword x, sdword y);
 void mrOpenTacticsSubmenuAt(sdword x, sdword y);
+void mrMimicMenuCommand(char *name, featom *atom);
 void mrFormAlliance(char *string, featom *atom);
 void mrBreakAlliance(char *string, featom *atom);
 void mrTransferRUS(char *string, featom *atom);

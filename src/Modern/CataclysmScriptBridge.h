@@ -27,6 +27,14 @@ const void **cataMission01FunctionTable(void);
 void cataMission02Init(void);
 void cataMission02Watch(void);
 const void **cataMission02FunctionTable(void);
+#if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
+uint32_t cataScriptCurrentTeamHash(void);
+unsigned cataScriptOriginalLanguage(void);
+int cataMission03Ready(void);
+void cataMission03Init(void);
+void cataMission03Watch(void);
+const void **cataMission03FunctionTable(void);
+#endif
 #ifdef __cplusplus
 }
 #endif

@@ -21,7 +21,7 @@ void cataShipHostRemoved(Ship *host);
 SpaceObjRotImpTarg *cataShipDamageTarget(SpaceObjRotImpTarg *target);
 bool32 cataShipAttachComponent(Ship *host,Ship *component);
 void cataMission1PreloadFleet(void);
-void cataMission2PreloadShipColors(void);
+void cataPreloadMissionShipColors(void);
 void cataMission1CreateFleet(hvector *startPoint);
 void cataShipLoadEconomy(ShipStaticInfo *info,const char *directory,const char *stem);
 real32 cataShipAvoidBy(const Ship *ship);
