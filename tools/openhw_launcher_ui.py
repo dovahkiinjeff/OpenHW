@@ -1,19 +1,196 @@
 """OpenHW's portable, concept-art launcher shell. No game rendering involved."""
+from functools import lru_cache
 from pathlib import Path
 import ctypes
 from ctypes import wintypes
 import json
+import math
+import time
 import os
 import queue
+import random
 import threading
 import sys
 import tkinter as tk
 from tkinter import ttk,filedialog,font as tkfont
+from PIL import Image, ImageDraw, ImageTk
 
-BG='#081218'; PANEL='#0b1820'; RAISED='#10242d'; LINE='#29444e'
-INK='#e2e8e2'; MUTED='#8ca4a9'; GOLD='#e6ae45'; CYAN='#73d4d2'; GREEN='#91c6a0'
+HW1_COLORS = dict(
+    BG='#081218', PANEL='#0b1820', RAISED='#10242d', LINE='#29444e',
+    INK='#e2e8e2', MUTED='#8ca4a9', GOLD='#e6ae45', CYAN='#73d4d2', GREEN='#91c6a0',
+)
+HWC_COLORS = dict(
+    BG='#10070b', PANEL='#1b0b10', RAISED='#2c1119', LINE='#6f2c3a',
+    INK='#fae9df', MUTED='#d4a9ab', GOLD='#f38374', CYAN='#ffb89e', GREEN='#eab09d',
+)
+HWC_ACCENTS = {
+    '#f5c769': '#ffad91', '#1b3b45': '#501c2b', '#10232b': '#2a1119',
+    '#294348': '#592332', '#172b33': '#32151d', '#36505a': '#602937',
+    '#3c626a': '#813a45', '#314640': '#542330', '#ffe1a2': '#ffe6d0',
+    '#142d35': '#3c1520', '#4b6a75': '#a66a73', '#66858e': '#b7858b',
+    '#b7c9cb': '#e2b9b0', '#3a5b61': '#642c38', '#17313a': '#361721',
+    '#233f49': '#51202a', '#8fb2e0': '#b68396',
+}
+THEMES = ('HW1', 'HWC')
+HWC_ASSETS = ('beast-1000.png', 'beast-1440.png', 'beast-2200.png',
+              'beast-emblem.png', 'beast-eye.json')
+THEME_FILE = 'Development/Launcher/menu-theme.txt'
+_theme_name = 'HW1'
+
+
+def set_palette(theme):
+    global _theme_name
+    _theme_name = theme
+    globals().update(HWC_COLORS if theme == 'HWC' else HW1_COLORS)
+
+
+def tint(color):
+    return HWC_ACCENTS.get(color, color) if _theme_name == 'HWC' else color
+
+
+def palette_conversion(previous, current):
+    beast = {**dict(zip(HW1_COLORS.values(), HWC_COLORS.values())), **HWC_ACCENTS}
+    if previous == current:
+        return {}
+    return beast if current == 'HWC' else {value: key for key, value in beast.items()}
+
+
+def read_theme(path):
+    try:
+        theme = path.read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeError):
+        return 'HW1'
+    return theme if theme in THEMES else 'HW1'
+
+
+def gaze_position(phase, pointer, limits):
+    if pointer is None:
+        target_x = math.sin(phase * 0.83) * 0.64 + math.sin(phase * 1.69) * 0.22
+        target_y = math.sin(phase * 0.71 + 0.9) * 0.48
+    else:
+        target_x, target_y = (math.tanh(pointer[0] / 180), math.tanh(pointer[1] / 140))
+    length = max(1.0, math.hypot(target_x, target_y))
+    return target_x / length * limits[0], target_y / length * limits[1]
+
+
+set_palette('HW1')
 BODY=('Rajdhani',-20); SMALL=('Rajdhani',-17); BOLD=('Rajdhani',-21,'bold')
 MONO=('Share Tech Mono',-12); HEADING=('Rajdhani',-42,'bold')
+AA = 4
+
+
+def supersampled_layer(width, height):
+    image = Image.new('RGBA', (width * AA, height * AA))
+    return image, ImageDraw.Draw(image)
+
+
+def pixels(points):
+    return tuple(round(value * AA) for value in points)
+
+
+def filtered(image):
+    return image.resize((image.width // AA, image.height // AA), Image.Resampling.LANCZOS)
+
+
+@lru_cache(maxsize=96)
+def button_surface(width, height, theme, fill, edge, ink, accent, icon):
+    image, draw = supersampled_layer(width, height)
+    w, h, middle = width-1, height-1, height/2
+    cut = min(6, (height-2)/4) if theme == 'HWC' else min(10, (height-2)/3)
+    if theme == 'HWC':
+        outline = pixels((1,cut, cut,1, w-cut,1, w-1,cut,
+                          w-1,h-cut, w-cut,h-1, cut,h-1, 1,h-cut))
+    else:
+        outline = pixels((1,1, w-cut,1, w-1,cut, w-1,h-1, 1,h-1))
+    draw.polygon(outline, fill=fill, outline=edge, width=AA)
+    if accent:
+        draw.line(pixels((3,cut+2, 3,h-cut-2)), fill=accent, width=AA)
+    if icon == 'play':
+        draw.polygon(pixels((w-34,middle-7, w-34,middle+7, w-22,middle)), fill=ink)
+    elif icon == 'arrow':
+        draw.line(pixels((w-38,middle, w-23,middle, w-30,middle-7)),
+                  fill=ink, width=2*AA, joint='curve')
+    else:
+        draw.line(pixels((w-29,middle-4, w-24,middle, w-29,middle+4)), fill=ink, width=AA)
+    return filtered(image)
+
+
+@lru_cache(maxsize=24)
+def chrome_symbol(kind, ink, accent=None):
+    image, draw = supersampled_layer(32, 34)
+    if kind == 'min':
+        draw.line(pixels((9,15, 16,22, 23,15)), fill=ink, width=2*AA, joint='curve')
+    elif kind == 'max':
+        for dx in (-1,1):
+            for dy in (-1,1):
+                draw.line(pixels((16+dx*3,17+dy*9, 16+dx*9,17+dy*9, 16+dx*9,17+dy*3)), fill=ink, width=AA)
+    elif kind == 'close':
+        draw.arc(pixels((7,8,25,26)), 45, 315, fill=ink, width=2*AA)
+        draw.line(pixels((16,5,16,16)), fill=ink, width=2*AA)
+    elif kind == 'hwc':
+        draw.line(pixels((1,3, 16,13, 31,3, 25,18, 16,30, 8,18, 1,3)), fill=ink, width=2*AA, joint='curve')
+    else:
+        draw.polygon(pixels((3,4,19,17,3,30,9,17)), fill=ink)
+        draw.line(pixels((16,6,30,17,16,28)), fill=accent, width=AA)
+    return filtered(image)
+
+
+def iris_layer(radius):
+    size = math.ceil(radius) * 2 + 6
+    image, draw = supersampled_layer(size, size)
+    center = size/2
+
+    def disc(scale, fill, dx=0, dy=0):
+        x, y = center + radius*dx, center + radius*dy
+        r = radius*scale
+        draw.ellipse(pixels((x-r,y-r,x+r,y+r)), fill=fill)
+
+    disc(1, '#31201a')
+    disc(.94, '#664536')
+    disc(.88, '#86604a')
+    rng = random.Random(7)
+    for _ in range(175):
+        angle = rng.uniform(0, math.tau)
+        drift = rng.uniform(-.21, .21)
+        start, end = rng.uniform(.33,.64), rng.uniform(.69,.9)
+        steps = (start, (2*start+end)/3, (start+2*end)/3, end)
+        coords = []
+        for i, fraction in enumerate(steps):
+            direction = angle + drift * i/3
+            coords.extend((center + radius*fraction*math.cos(direction),
+                           center + radius*fraction*math.sin(direction)))
+        draw.line(pixels(coords), width=max(AA//2,round(radius*rng.uniform(.017,.04)*AA)),
+                  fill=rng.choice(('#ab8062','#694637','#503124','#976147','#bb9272')))
+    disc(.43, '#4c2c22')
+    disc(.37, '#211511')
+    disc(.33, '#100c0b')
+    disc(.095, '#dfc8ad', .23, -.31)
+    disc(.055, '#f3e4cf', .21, -.33)
+    disc(.034, '#9e7b63', .18, .21)
+    return image
+
+
+def iris_frame(layer, dx, dy):
+    if not (dx or dy):
+        return filtered(layer)
+    offset = Image.new('RGBA', layer.size)
+    offset.paste(layer, (dx, dy))
+    return filtered(offset)
+
+
+def open_art(path):
+    with Image.open(path) as image:
+        return image.convert('RGBA')
+
+
+@lru_cache(maxsize=8)
+def rail_detail(height, color):
+    image, draw = supersampled_layer(26, height)
+    for x in (13,19):
+        line = [coordinate for y in range(height) for coordinate in
+                (x - 5*math.sin(y*math.tau*1.65/height), y)]
+        draw.line(pixels(line), fill=color, width=2*AA)
+    return filtered(image)
 
 def concept_backdrop(canvas, source):
     """Use a build-tinted PNG and native Tk scaling, independent of Pillow DLLs."""
@@ -53,14 +230,16 @@ def utility_font_folder(root):
     private=Path(sys.executable).resolve().parent/'Theme'
     return private if (private/'Rajdhani-Regular.ttf').is_file() else Path(root)/'Development/Launcher/Theme'
 
-def label(parent,text,*,size=BODY,color=INK,bg=PANEL,**kwargs):
-    return tk.Label(parent,text=text,font=size,fg=color,bg=bg,bd=0,anchor='w',**kwargs)
+def label(parent,text,*,size=BODY,color=None,bg=None,**kwargs):
+    return tk.Label(parent,text=text,font=size,fg=INK if color is None else color,
+                    bg=PANEL if bg is None else bg,bd=0,anchor='w',**kwargs)
 
 class Button(tk.Canvas):
     """Angular, keyboard-operable buttons drawn without native window controls."""
     def __init__(self,parent,text,command,*,primary=False,width=220,height=46,icon='',**kwargs):
         super().__init__(parent,width=width,height=height,bg=kwargs.pop('bg',PANEL),bd=0,highlightthickness=0,takefocus=1,cursor='hand2',**kwargs)
         self.text=text;self.command=command;self.primary=primary;self.icon=icon;self.hover=False;self.focused=False
+        self.backdrop = self.surface = None
         self.bind('<Configure>',self.paint);self.bind('<Enter>',lambda e:self.state(True));self.bind('<Leave>',lambda e:self.state(False))
         self.bind('<FocusIn>',lambda e:self.focus(True));self.bind('<FocusOut>',lambda e:self.focus(False))
         self.bind('<ButtonRelease-1>',lambda e:self.invoke());self.bind('<Return>',lambda e:self.invoke());self.bind('<space>',lambda e:self.invoke())
@@ -81,15 +260,32 @@ class Button(tk.Canvas):
     def focus(self,value):self.focused=value;self.paint()
     def invoke(self):self.focus_set();self.command();return 'break'
     def paint(self,event=None):
-        self.delete('all');w=self.winfo_width();h=self.winfo_height();cut=10
-        fill=('#f5c769' if self.hover else GOLD) if self.primary else ('#1b3b45' if self.hover else '#10232b')
-        edge=CYAN if self.focused else GOLD if self.primary or self.hover else LINE
-        self.create_polygon(1,1,w-cut-1,1,w-1,cut+1,w-1,h-1,1,h-1,fill=fill,outline=edge,width=1)
-        text_color=BG if self.primary else INK
-        self.create_text(20,h//2,text=self.text,fill=text_color,font=BOLD if self.primary else SMALL,anchor='w')
-        if self.icon=='play':self.create_polygon(w-37,h//2-9,w-37,h//2+9,w-23,h//2,fill=text_color)
-        elif self.icon=='arrow':self.create_line(w-38,h//2,w-23,h//2,w-30,h//2-7,fill=text_color,width=2)
-        else:self.create_line(w-27,h//2-4,w-22,h//2,w-27,h//2+4,fill=text_color,width=1)
+        w, h = self.winfo_width(), self.winfo_height()
+        if min(w,h) < 12:
+            return
+        if _theme_name == 'HWC':
+            fill = ('#60242f' if self.hover else '#431720') if self.primary else (
+                '#3b1920' if self.hover else '#221017')
+            edge = CYAN if self.focused else GOLD if self.hover else '#ab5659' if self.primary else LINE
+            ink, accent = INK, GOLD if self.primary else None
+        else:
+            fill = ('#f5c769' if self.hover else GOLD) if self.primary else ('#1b3b45' if self.hover else '#10232b')
+            edge = CYAN if self.focused else GOLD if self.primary or self.hover else LINE
+            ink, accent = BG if self.primary else INK, None
+        surface = button_surface(w, h, _theme_name, fill, edge, ink, accent, self.icon)
+        if self.backdrop:
+            art, left, top = self.backdrop
+            x, y = self.winfo_x()-left, self.winfo_y()-top
+            backing = Image.new('RGBA', (w,h), self.cget('background'))
+            # Use the same artwork pixels behind the control's chamfered corners.
+            bounds = (max(0,x), max(0,y), min(art.width,x+w), min(art.height,y+h))
+            if bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                backing.paste(art.crop(bounds), (bounds[0]-x,bounds[1]-y))
+            surface = Image.alpha_composite(backing, surface)
+        self.surface = ImageTk.PhotoImage(surface, master=self)
+        self.delete('all')
+        self.create_image(0,0,image=self.surface,anchor='nw')
+        self.create_text(20,h//2,text=self.text,fill=ink,font=BOLD if self.primary else SMALL,anchor='w')
 
 class Toggle(tk.Canvas):
     def __init__(self,parent,variable,*,numeric=False):
@@ -103,7 +299,7 @@ class Toggle(tk.Canvas):
         self.variable.set(('0' if enabled else '1') if self.numeric else ('FALSE' if enabled else 'TRUE'));return 'break'
     def paint(self,event=None):
         self.delete('all');on=self.variable.get() in ('1','TRUE')
-        self.create_rectangle(1,5,61,28,fill='#294348' if on else '#172b33',outline=CYAN if self.focus_get()==self else LINE)
+        self.create_rectangle(1,5,61,28,fill=tint('#294348') if on else tint('#172b33'),outline=CYAN if self.focus_get()==self else LINE)
         x=36 if on else 7;self.create_rectangle(x,9,x+19,24,fill=GOLD if on else MUTED,outline='')
         self.create_text(77,17,text='ON' if on else 'OFF',fill=INK if on else MUTED,font=MONO,anchor='w')
 
@@ -113,6 +309,7 @@ class Chrome:
         window.overrideredirect(True)
         self.bar=tk.Canvas(window,height=height,bg=BG,highlightthickness=0,cursor='fleur')
         self.bar.pack(fill='x',padx=2,pady=(2,0));self.title=title
+        self.emblem=None
         self.bar.bind('<Configure>',self.draw);self.bar.bind('<ButtonPress-1>',self.press)
         self.bar.bind('<B1-Motion>',self.move);self.bar.bind('<ButtonRelease-1>',lambda e:setattr(self,'drag',None))
         if main:self.bar.bind('<Double-Button-1>',lambda e:self.maximize())
@@ -124,21 +321,23 @@ class Chrome:
             window.bind('<B1-Motion>',self.resize_move,add='+');window.bind('<ButtonRelease-1>',lambda e:setattr(self,'resizing',None),add='+')
     def draw(self,event=None):
         c=self.bar;c.delete('all');w=c.winfo_width();h=c.winfo_height()
+        self.symbols=[]
+
+        def symbol(x, kind, color, tags=()):
+            icon = ImageTk.PhotoImage(chrome_symbol(kind,color,CYAN), master=c)
+            self.symbols.append(icon)
+            c.create_image(x,h//2,image=icon,tags=tags)
+
         c.create_line(0,h-1,w,h-1,fill=LINE)
-        c.create_polygon(22,17,38,30,22,43,28,30,fill=GOLD,outline='')
-        c.create_line(35,19,49,30,35,41,fill=CYAN,width=1)
+        if self.emblem is not None:
+            c.create_image(35,h//2,image=self.emblem)
+        else:
+            symbol(35,_theme_name.lower(),GOLD)
         c.create_text(66,h//2,text=self.title,fill=INK,font=('Rajdhani',-24,'bold'),anchor='w')
         if self.main:
-            c.create_text(w-210,h//2,text='FLEET OPERATIONS',fill=MUTED,font=MONO,anchor='e',tags='window-hint')
             for center,kind in ((w-133,'min'),(w-83,'max'),(w-33,'close')):
-                c.create_rectangle(center-21,12,center+21,h-12,fill='#10232b',outline=LINE,tags=kind)
-                if kind=='min':c.create_line(center-7,h//2-3,center,h//2+4,center+7,h//2-3,fill=CYAN,width=2,tags=kind)
-                elif kind=='max':
-                    for dx,dy in ((-1,-1),(1,-1),(-1,1),(1,1)):
-                        c.create_line(center+dx*3,h//2+dy*9,center+dx*9,h//2+dy*9,center+dx*9,h//2+dy*3,fill=CYAN,tags=kind)
-                else:
-                    c.create_arc(center-9,h//2-9,center+9,h//2+9,start=45,extent=270,outline=GOLD,width=2,style='arc',tags=kind)
-                    c.create_line(center,h//2-12,center,h//2-1,fill=GOLD,width=2,tags=kind)
+                c.create_rectangle(center-21,12,center+21,h-12,fill=tint('#10232b'),outline=LINE,tags=kind)
+                symbol(center,kind,GOLD if kind=='close' else CYAN,tags=kind)
                 c.tag_bind(kind,'<Enter>',lambda e,k=kind:self.hover(k,True))
                 c.tag_bind(kind,'<Leave>',lambda e,k=kind:self.hover(k,False))
         else:
@@ -208,6 +407,9 @@ class App:
         self.root=Path(root).resolve();self.api=backend;self.preview=preview
         backend.updater.detect_version(self.root)
         self.theme=backend.safe(self.root,'Development/Launcher/Theme');load_fonts(utility_font_folder(self.root))
+        self.theme_file=backend.safe(self.root,THEME_FILE)
+        self.launcher_theme=read_theme(self.theme_file)
+        set_palette(self.launcher_theme)
         self.window=tk.Tk();self.window.withdraw();self.window.title('OpenHW Launcher');self.window.configure(bg=LINE)
         self.window.tk.call('tk','scaling',1.0)
         for name in ('TkDefaultFont','TkTextFont','TkMenuFont','TkHeadingFont','TkCaptionFont'):
@@ -218,6 +420,7 @@ class App:
         self.messages=queue.Queue();self.responses=queue.Queue();self.busy=False;self.channel_fetching=False;self.tab='play';self.modal=None
         self.version=backend.updater.detect_version(self.root);self.status=tk.StringVar(value='READY FOR DEPLOYMENT')
         self.chrome=Chrome(self.window,self.close,title='OPENHW   /   FLEET COMMAND',main=True)
+        self.make_theme_selector()
         self.shell=tk.Frame(self.window,bg=PANEL);self.shell.pack(fill='both',expand=True,padx=2)
         self.rail=tk.Canvas(self.shell,width=204,bg=BG,highlightthickness=0);self.rail.pack(side='left',fill='y')
         self.rail.bind('<Configure>',self.draw_rail);self.rail.bind('<ButtonRelease-1>',self.rail_click)
@@ -225,8 +428,15 @@ class App:
         self.pages={}
         for name in ('play','settings','mods','system'):
             self.pages[name]=tk.Frame(self.body,bg=PANEL)
-        self.art=[tk.PhotoImage(file=str(self.theme/f'hangar-{size}.png')) for size in (1000,1440,2200)]
-        self.mark=tk.PhotoImage(file=str(self.theme/'mark.png'));self.window.iconphoto(True,self.mark)
+        self.art=tuple(open_art(self.theme/f'hangar-{size}.png') for size in (1000,1440,2200))
+        self.hero_artwork = None
+        self.hero_photo = None
+        self.mark=tk.PhotoImage(file=str(self.theme/'mark.png'))
+        self.hwc_art = None
+        self.beast_mark = self.beast_header_mark = None
+        self.eye = None
+        self.gaze_offset = (0.0, 0.0)
+        self.apply_theme_branding()
         self.make_play();self.make_settings();self.make_mods();self.make_system();self.make_footer();self.show('play');self.status.set('READY FOR DEPLOYMENT / Fleet systems online.')
         self.window.bind_all('<MouseWheel>',self.wheel)
         self.window.bind('<Control-s>',lambda e:self.guarded(self.save))
@@ -238,33 +448,113 @@ class App:
         if not preview:
             self.window.deiconify();self.window.update_idletasks();self.chrome.taskbar();self.window.after(120,self.chrome.taskbar)
             self.window.after(100,self.poll);self.window.after(1200,self.check_channel)
+            self.window.after(50,self.update_gaze)
+
+    def make_theme_selector(self):
+        self.theme_choice = tk.StringVar(value=self.launcher_theme)
+        holder = tk.Frame(self.chrome.bar,bg=BG)
+        holder.place(relx=1.0,rely=0.5,x=-176,anchor='e')
+        label(holder,'THEME',size=MONO,color=MUTED,bg=BG).pack(side='left',padx=(0,9))
+        dropdown = ttk.Combobox(holder,textvariable=self.theme_choice,values=THEMES,
+                                state='readonly',width=5,font=SMALL)
+        dropdown.pack(side='left')
+        dropdown.bind('<<ComboboxSelected>>',self.switch_theme)
+
+    def load_beast_art(self):
+        if self.hwc_art is None:
+            try:
+                art = tuple(open_art(self.theme/name) for name in HWC_ASSETS[:3])
+                mark = open_art(self.theme/'beast-emblem.png')
+                eye = json.loads((self.theme/'beast-eye.json').read_text(encoding='utf-8'))
+                self.eye_layout = tuple(float(eye[key]) for key in ('x','y','radius','travel_x','travel_y'))
+                if not all(0 < value < 1 for value in self.eye_layout):
+                    raise ValueError('Invalid eye placement')
+                self.hwc_art = art
+                self.beast_mark = ImageTk.PhotoImage(mark, master=self.window)
+                mark.thumbnail((35,39), Image.Resampling.LANCZOS)
+                self.beast_header_mark = ImageTk.PhotoImage(mark, master=self.window)
+            except (OSError, ValueError, KeyError, tk.TclError):
+                self.hwc_art = ()
+        return self.hwc_art
+
+    def apply_theme_branding(self):
+        beast = self.launcher_theme == 'HWC'
+        if beast:
+            self.load_beast_art()
+        self.chrome.emblem = self.beast_header_mark if beast else None
+        self.chrome.title = 'OPENHW   /   CATACLYSM' if beast else 'OPENHW   /   FLEET COMMAND'
+        self.window.iconphoto(True,self.beast_header_mark if beast and self.beast_header_mark else self.mark)
+
+    def switch_theme(self,event=None):
+        theme = self.theme_choice.get()
+        if theme not in THEMES or theme == self.launcher_theme:
+            return
+        try:
+            self.api.atomic_write(self.theme_file,(theme+'\n').encode('utf-8'))
+        except Exception as error:
+            self.theme_choice.set(self.launcher_theme)
+            self.status.set('THEME / Could not save the selection. '+str(error))
+            return
+        convert = palette_conversion(self.launcher_theme,theme)
+        self.launcher_theme = theme
+        set_palette(theme)
+        self.configure_styles()
+        self.recolor_widgets(self.window,convert)
+        self.apply_theme_branding()
+        self.chrome.draw()
+        self.draw_rail()
+        self.draw_hero()
+        self.draw_progress()
+
+    def recolor_widgets(self,widget,convert):
+        keys = widget.keys()
+        for option in ('background','foreground','activebackground','activeforeground',
+                       'insertbackground','selectbackground','selectforeground',
+                       'highlightbackground','highlightcolor'):
+            if option in keys:
+                before = str(widget.cget(option)).lower()
+                if before in convert:
+                    widget.configure(**{option:convert[before]})
+        if isinstance(widget,(Button,Toggle)):
+            widget.paint()
+        if isinstance(widget,ttk.Combobox):
+            existing = str(widget)+'.popdown.f.l'
+            if widget.tk.call('winfo','exists',existing):
+                widget.tk.call(existing,'configure','-background',RAISED,'-foreground',INK,
+                    '-selectbackground',tint('#36505a'),'-selectforeground',GOLD)
+        for child in widget.winfo_children():
+            self.recolor_widgets(child,convert)
+
     def configure_styles(self):
         s=self.style;s.configure('.',background=PANEL,foreground=INK,font=BODY,borderwidth=0)
         s.configure('TCombobox',fieldbackground=RAISED,background=RAISED,foreground=INK,arrowcolor=GOLD,bordercolor=LINE,lightcolor=LINE,darkcolor=LINE,padding=8,arrowsize=16)
         s.map('TCombobox',fieldbackground=[('readonly',RAISED)],foreground=[('readonly',INK)],selectbackground=[('readonly',RAISED)],selectforeground=[('readonly',INK)],bordercolor=[('focus',CYAN)])
         self.window.option_add('*TCombobox*Listbox.background',RAISED);self.window.option_add('*TCombobox*Listbox.foreground',INK)
-        self.window.option_add('*TCombobox*Listbox.selectBackground','#36505a');self.window.option_add('*TCombobox*Listbox.selectForeground',GOLD)
+        self.window.option_add('*TCombobox*Listbox.selectBackground',tint('#36505a'));self.window.option_add('*TCombobox*Listbox.selectForeground',GOLD)
         self.window.option_add('*TCombobox*Listbox.font',BODY)
-        s.configure('Vertical.TScrollbar',background='#3c626a',troughcolor=BG,bordercolor=PANEL,lightcolor='#3c626a',darkcolor='#3c626a',arrowcolor=MUTED,width=9,arrowsize=10)
+        s.configure('Vertical.TScrollbar',background=tint('#3c626a'),troughcolor=BG,bordercolor=PANEL,lightcolor=tint('#3c626a'),darkcolor=tint('#3c626a'),arrowcolor=MUTED,width=9,arrowsize=10)
         s.map('Vertical.TScrollbar',background=[('active',CYAN)])
         s.configure('Treeview',background=RAISED,fieldbackground=RAISED,foreground=INK,font=BODY,rowheight=48,borderwidth=0)
         s.layout('Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
         s.configure('Treeview.Heading',background=BG,foreground=MUTED,font=MONO,relief='flat',padding=12)
-        s.map('Treeview',background=[('selected','#314640')],foreground=[('selected','#ffe1a2')])
+        s.map('Treeview',background=[('selected',tint('#314640'))],foreground=[('selected',tint('#ffe1a2'))])
     def draw_rail(self,event=None):
         c=self.rail;c.delete('all');h=c.winfo_height();c.create_line(203,0,203,h,fill=LINE)
+        if self.launcher_theme == 'HWC':
+            self.rail_texture = ImageTk.PhotoImage(rail_detail(h, RAISED), master=c)
+            c.create_image(177,0,image=self.rail_texture,anchor='nw')
         c.create_text(25,34,text='COMMAND INTERFACE',fill=MUTED,font=MONO,anchor='w')
         names=[('play','DEPLOY'),('settings','CONFIGURATION'),('mods','MOD LOADOUT'),('system','SHIP SYSTEMS')]
         for i,(key,text) in enumerate(names):
             y=80+i*78;active=key==self.tab
             if active:
-                c.create_rectangle(0,y-24,203,y+35,fill='#142d35',outline='');c.create_rectangle(0,y-24,3,y+35,fill=GOLD,outline='')
-            c.create_text(25,y-4,text=f'0{i+1}',fill=GOLD if active else '#4b6a75',font=MONO,anchor='w')
+                c.create_rectangle(0,y-24,203,y+35,fill=tint('#142d35'),outline='');c.create_rectangle(0,y-24,3,y+35,fill=GOLD,outline='')
+            c.create_text(25,y-4,text=f'0{i+1}',fill=GOLD if active else tint('#4b6a75'),font=MONO,anchor='w')
             c.create_text(25,y+20,text=text,fill=INK if active else MUTED,font=('Rajdhani',-21,'bold'),anchor='w')
         c.create_line(25,h-130,178,h-130,fill=LINE)
         c.create_text(25,h-105,text='LOCAL INSTALLATION',fill=MUTED,font=MONO,anchor='w')
         c.create_text(25,h-79,text='OPENHW '+self.api.updater.display_version(self.version),fill=GOLD,font=('Rajdhani',-20,'bold'),anchor='w')
-        c.create_text(25,h-49,text='PORTABLE / WINDOWS 64',fill='#66858e',font=('Share Tech Mono',-10),anchor='w')
+        c.create_text(25,h-49,text='PORTABLE / WINDOWS 64',fill=tint('#66858e'),font=('Share Tech Mono',-10),anchor='w')
     def rail_click(self,event):
         for i,key in enumerate(('play','settings','mods','system')):
             if 56+i*78<=event.y<=115+i*78:self.show(key);return
@@ -284,21 +574,90 @@ class App:
         self.cata_path_button=Button(self.hero,'SELECT CATA DATA PATH',lambda:self.guarded(self.select_cataclysm_data),width=220,height=36)
         self.cata_path_button.place(relx=1,x=-24,y=24,anchor='ne',width=220,height=36)
     def draw_hero(self,event=None):
-        c=self.hero;c.delete('scene');w=c.winfo_width();h=c.winfo_height();art=self.art[0 if w<=960 else 1 if w<=1500 else 2]
-        c.create_image(w,h//2,image=art,anchor='e',tags='scene')
-        c.create_line(36,40,76,40,fill=GOLD,width=2,tags='scene')
-        c.create_text(88,40,text='BRIDGE // STANDING BY',fill=CYAN,font=MONO,anchor='w',tags='scene')
-        c.create_text(32,118,text='OPENHW',fill=INK,font=('Rajdhani',-94,'bold'),anchor='w',tags='scene')
-        c.create_text(38,183,text='T H E   J O U R N E Y   H O M E',fill=GOLD,font=('Rajdhani',-20,'bold'),anchor='w',tags='scene')
-        y=max(335,min(h-180,393));self.play_button.place(x=38,y=y,width=352,height=72)
-        self.diag_button.place(x=38,y=y+84,width=352,height=46)
+        c=self.hero;c.delete('scene');w=c.winfo_width();h=c.winfo_height()
+        beast = self.launcher_theme == 'HWC'
+        art_index = 0 if w<=960 else 1 if w<=1500 else 2
+        self.eye = None
+        self.iris_frames = {}
+        art_set = self.hwc_art if beast else self.art
+        backdrop = None
+        if art_set:
+            art = art_set[art_index]
+            if art is not self.hero_artwork:
+                self.hero_photo = ImageTk.PhotoImage(art, master=c)
+                self.hero_artwork = art
+            left, top = w-art.width, h//2-art.height//2
+            c.create_image(left,top,image=self.hero_photo,anchor='nw',tags='scene')
+            backdrop = (art, left, top)
+            if beast:
+                self.draw_eye(c,art,left,top)
+        if beast:
+            c.create_line(36,40,76,40,fill=GOLD,width=2,tags='scene')
+            c.create_text(88,40,text='CATACLYSM',fill=CYAN,font=MONO,anchor='w',tags='scene')
+            c.create_text(32,118,text='OPENHW',fill=INK,font=('Rajdhani',-94,'bold'),anchor='w',tags='scene')
+            c.create_text(38,184,text='"We Live..."',fill=GOLD,font=('Rajdhani',-29,'bold'),anchor='w',tags='scene')
+            if self.beast_mark:
+                c.create_image(38,212,image=self.beast_mark,anchor='nw',tags='scene')
+        else:
+            c.create_line(36,40,76,40,fill=GOLD,width=2,tags='scene')
+            c.create_text(88,40,text='BRIDGE // STANDING BY',fill=CYAN,font=MONO,anchor='w',tags='scene')
+            c.create_text(32,118,text='OPENHW',fill=INK,font=('Rajdhani',-94,'bold'),anchor='w',tags='scene')
+            c.create_text(38,183,text='T H E   J O U R N E Y   H O M E',fill=GOLD,font=('Rajdhani',-20,'bold'),anchor='w',tags='scene')
+        y=max(316,min(h-158,393)) if beast else max(335,min(h-180,393))
+        self.play_button.place(x=38,y=y,width=352,height=52 if beast else 72)
+        self.diag_button.place(x=38,y=y+(62 if beast else 84),width=352,height=52 if beast else 46)
+        for button in (self.play_button, self.diag_button, self.cata_path_button):
+            button.backdrop = backdrop
+            button.paint()
         c.create_text(39,h-28,text='BUILD '+self.api.updater.display_version(self.version)+'   /   FLEET SYSTEMS ONLINE',fill=GREEN,font=MONO,anchor='w',tags='scene')
-        c.create_text(w-24,h-28,text='ARCHIVE  /  HANGAR STUDY',fill='#b7c9cb',font=('Share Tech Mono',-10),anchor='e',tags='scene')
+        if not beast:
+            c.create_text(w-24,h-28,text='ARCHIVE  /  HANGAR STUDY',fill=tint('#b7c9cb'),font=('Share Tech Mono',-10),anchor='e',tags='scene')
         c.tag_lower('scene')
+
+    def draw_eye(self,canvas,art,left,top):
+        u,v,r,travel_x,travel_y = self.eye_layout
+        x,y = left+art.width*u, top+art.height*v
+        self.eye = ((x,y),(art.width*travel_x,art.height*travel_y))
+        self.iris_layer = iris_layer(art.width*r)
+        self.iris_item = canvas.create_image(x,y,anchor='nw',tags='scene')
+        self.gaze_offset = (0.0,0.0)
+        self.iris_phase = None
+        self.place_iris()
+
+    def place_iris(self):
+        center, _ = self.eye
+        half = self.iris_layer.width // (2*AA)
+        x, dx = divmod(round((center[0]+self.gaze_offset[0]-half)*AA), AA)
+        y, dy = divmod(round((center[1]+self.gaze_offset[1]-half)*AA), AA)
+        phase = (dx,dy)
+        if phase != self.iris_phase:
+            if phase not in self.iris_frames:
+                frame = iris_frame(self.iris_layer, dx, dy)
+                self.iris_frames[phase] = ImageTk.PhotoImage(frame, master=self.hero)
+            self.hero.itemconfigure(self.iris_item, image=self.iris_frames[phase])
+            self.iris_phase = phase
+        self.hero.coords(self.iris_item, x, y)
+
+    def update_gaze(self):
+        if self.eye is None or not self.hero.winfo_viewable():
+            self.window.after(180,self.update_gaze)
+            return
+        center,limits = self.eye
+        px,py = self.hero.winfo_pointerxy()
+        px -= self.hero.winfo_rootx()
+        py -= self.hero.winfo_rooty()
+        pointer = (px-center[0], py-center[1]) if (
+            0 <= px < self.hero.winfo_width() and 0 <= py < self.hero.winfo_height()) else None
+        target = gaze_position(time.monotonic(),pointer,limits)
+        dx,dy = ((target[i]-self.gaze_offset[i])*.18 for i in (0,1))
+        self.gaze_offset = self.gaze_offset[0]+dx, self.gaze_offset[1]+dy
+        self.place_iris()
+        self.window.after(34,self.update_gaze)
+
     def entry(self,parent,variable,width=24,secret=False):
         frame=tk.Frame(parent,bg=LINE,padx=1,pady=1)
-        entry=tk.Entry(frame,textvariable=variable,font=BODY,bg='#10242d',fg=INK,insertbackground=GOLD,relief='flat',bd=0,width=width,
-            selectbackground='#3a5b61',selectforeground=INK,highlightthickness=0,show='*' if secret else '')
+        entry=tk.Entry(frame,textvariable=variable,font=BODY,bg=RAISED,fg=INK,insertbackground=GOLD,relief='flat',bd=0,width=width,
+            selectbackground=tint('#3a5b61'),selectforeground=INK,highlightthickness=0,show='*' if secret else '')
         entry.pack(fill='both',expand=True,ipadx=10,ipady=7)
         entry.bind('<FocusIn>',lambda e:frame.configure(bg=CYAN));entry.bind('<FocusOut>',lambda e:frame.configure(bg=LINE))
         return frame
@@ -473,7 +832,7 @@ class App:
         self.channel_label=label(foot,'',size=SMALL,color=CYAN,bg=BG,textvariable=self.channel_status,wraplength=760)
         self.channel_label.place(x=24,y=72,relwidth=1,width=-300,height=38)
         self.update_now=Button(foot,'UPDATE NOW',lambda:self.guarded(self.update),primary=True,width=220,height=38,bg=BG)
-        self.progress=tk.Canvas(foot,height=3,bg='#17313a',highlightthickness=0);self.progress.pack(side='bottom',fill='x',padx=24,pady=(0,7))
+        self.progress=tk.Canvas(foot,height=3,bg=tint('#17313a'),highlightthickness=0);self.progress.pack(side='bottom',fill='x',padx=24,pady=(0,7))
         self.progress.bind('<Configure>',lambda e:self.draw_progress());self.amount=0;self.tick=0
     def draw_progress(self):
         c=self.progress;c.delete('all');w=c.winfo_width()
@@ -618,8 +977,8 @@ class App:
             color='#' + ''.join(f'{v.get():02x}' for v in values);hexcode.set(color.upper());swatch.configure(bg=color)
             for i,slider in enumerate(sliders):
                 slider.delete('all');slider.create_text(0,18,text=('RED','GREEN','BLUE')[i],font=MONO,fill=MUTED,anchor='w')
-                slider.create_rectangle(72,12,378,24,fill='#233f49',outline='');x=72+306*values[i].get()/255
-                slider.create_rectangle(72,12,x,24,fill=(GOLD,CYAN,'#8fb2e0')[i],outline='');slider.create_line(x,6,x,30,fill=INK,width=2)
+                slider.create_rectangle(72,12,378,24,fill=tint('#233f49'),outline='');x=72+306*values[i].get()/255
+                slider.create_rectangle(72,12,x,24,fill=(GOLD,CYAN,tint('#8fb2e0'))[i],outline='');slider.create_line(x,6,x,30,fill=INK,width=2)
                 slider.create_text(448,18,text=f'{values[i].get():03d}',font=MONO,fill=INK,anchor='e')
         for i,v in enumerate(values):
             slider=tk.Canvas(content,height=36,bg=PANEL,highlightthickness=0,cursor='hand2');slider.pack(fill='x');sliders.append(slider)
@@ -682,6 +1041,7 @@ def run_update(root, process_ids=(), manifest=None):
     import subprocess
     import openhw_updater as updater
     root=Path(root).resolve();load_fonts(utility_font_folder(root))
+    set_palette(read_theme(root/THEME_FILE))
     window=tk.Tk();window.withdraw();window.configure(bg=LINE);window.title('OpenHW / Updating')
     messages=queue.Queue();responses=queue.Queue();cancel=threading.Event();busy=False
     status=tk.StringVar(value='Preparing your update...');amount=[None];tick=[0]

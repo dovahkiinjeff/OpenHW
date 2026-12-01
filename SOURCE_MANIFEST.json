@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.4.2",
+  "version": "1.4.3",
   "snapshot": "Full current engine, shaders, tests, dedicated server, importer, packaging tools and release profile",
   "excluded": [
     "retail archives/models/audio",
@@ -84,7 +84,7 @@
     {
       "path": "README.md",
       "size": 40599,
-      "sha256": "70060781de5abc755e4240f695a65973f0f5cccdc02f2c87468ad5232cf9ee51"
+      "sha256": "4911b37530048e9193a0c5e6e7543450297b21eb04392adff3511e96f564bc1f"
     },
     {
       "path": "RELEASE_NOTES_1.0.5.md",
@@ -120,6 +120,11 @@
       "path": "RELEASE_NOTES_1.4.2.md",
       "size": 1183,
       "sha256": "7fd3d8803be41d7ea5604cdeadb441c7579d204c1334202b5852bac7b0c61c37"
+    },
+    {
+      "path": "RELEASE_NOTES_1.4.3.md",
+      "size": 1089,
+      "sha256": "d240469b7fd3b127b975355afe5f8f935ed7457d20ddcab1ee13a30d8871867c"
     },
     {
       "path": "RELEASE_NOTES_1.4.md",
@@ -407,6 +412,31 @@
       "sha256": "9ceab1f87414829af259c0f537573ae03ef7dd3147c0b27a36a1a0beb6732677"
     },
     {
+      "path": "assets/Launcher/beast-1000.png",
+      "size": 645543,
+      "sha256": "da7b8c9fd995833438509be43764e9b212c67deed293cefea4a69d2e4fae983d"
+    },
+    {
+      "path": "assets/Launcher/beast-1440.png",
+      "size": 1273747,
+      "sha256": "579da983d00156d12e4fc6ebd0bc2f7e931e5141e04a332bb8e890dc3d11128a"
+    },
+    {
+      "path": "assets/Launcher/beast-2200.png",
+      "size": 2541892,
+      "sha256": "c09c0c113a4cdf293afb4a4f627d354f0fe48fc4ac161c0e3efed7ddc02e99db"
+    },
+    {
+      "path": "assets/Launcher/beast-emblem.png",
+      "size": 19300,
+      "sha256": "8739ff53e4798def6966b16a0b4e42b753dd6ad8e0ed3b10e2b759570def5500"
+    },
+    {
+      "path": "assets/Launcher/beast-eye.json",
+      "size": 72,
+      "sha256": "7e9ed50937578084a8caf9bcf051792e6a6a833db661394851e0b5bc77f49932"
+    },
+    {
       "path": "assets/Launcher/cataclysm-data.png",
       "size": 537608,
       "sha256": "fd2b3b5e2f285021770c892aaa32d758e619254b52cc1adfc23be02628609ac9"
@@ -438,8 +468,8 @@
     },
     {
       "path": "assets/Launcher/provenance.json",
-      "size": 1598,
-      "sha256": "803b8c691a9f422cae7b62967f5c2d40bb8bff15a89a852601a68b094e31f8cb"
+      "size": 2362,
+      "sha256": "cc8fd903311378bcd88f3b3e6ba7a50bc94d83e4241477ef1ca35a04e991b510"
     },
     {
       "path": "assets/Missions/LOCAL_IMPORT.txt",
@@ -30068,8 +30098,8 @@
     },
     {
       "path": "tests/test_portable_updater.py",
-      "size": 10907,
-      "sha256": "7bacdf354aee68d1a8b154cc87907200bfc3c259b25c0fbbd8496df4179f4765"
+      "size": 13069,
+      "sha256": "585035e592820425f5f7806c4a30322292c0125d1be733e05cf929cf65035b3a"
     },
     {
       "path": "tests/test_presentation_events.py",
@@ -30278,8 +30308,8 @@
     },
     {
       "path": "tools/UpdaterVersion.h",
-      "size": 93,
-      "sha256": "4a6fbf759e68a0c2c549c3182f03c250e2e403ef25faf05447fce2b943027dd1"
+      "size": 97,
+      "sha256": "51278db7eb63c26ef1ee1713bc85cebe311b98423189f1316fbcbd199480891d"
     },
     {
       "path": "tools/ai-lab/README.md",
@@ -31133,13 +31163,13 @@
     },
     {
       "path": "tools/openhw_launcher.py",
-      "size": 13344,
-      "sha256": "47a8b15b27a8bcbcaf715a8559ccc5f5736661a7e9820b65ee972ba608fa6d80"
+      "size": 13753,
+      "sha256": "6e4320fb47c14fc74485dca7c0ebb681c49d03e1af82e1c34c166fc6fcd31b54"
     },
     {
       "path": "tools/openhw_launcher_ui.py",
-      "size": 54676,
-      "sha256": "f47ff3574b7831c7936e87b209dc90977e3473913a0b23ecf547e5ff782f65a7"
+      "size": 69598,
+      "sha256": "3362dbcf8eba8b74217e20411f63d2f38bc55ae1c714236051bf2cb7e4f28b43"
     },
     {
       "path": "tools/openhw_obig.py",
@@ -31163,8 +31193,8 @@
     },
     {
       "path": "tools/openhw_updater.py",
-      "size": 40855,
-      "sha256": "83eaec94af812387418dd183bdb1b7a1039cad2e21d0541e656f3a90bae5397a"
+      "size": 42956,
+      "sha256": "fcc71c08fa48aa9bace441927328a6e336ef0efd13628d8ac348d85d5dfb07f0"
     },
     {
       "path": "tools/openhw_weapon_presentation.py",
@@ -31638,8 +31668,8 @@
     },
     {
       "path": "updates/stable.json",
-      "size": 6804,
-      "sha256": "8c39009e42dca81362148296a2bf02b4491f0eba67ab0102ebb2f5671f10632c"
+      "size": 7193,
+      "sha256": "5205fa9fdaa241d1358db05f42695eaf58e711a80beaf9c9e6198edce567be6a"
     },
     {
       "path": "vcpkg.json",

@@ -33,6 +33,18 @@ def entry(previous, target, path=None):
         post_actions=[])
 
 
+def utility(component, version, marker):
+    archive = io.BytesIO()
+    runtime = f'Development/{component}/Runtime/{version}/'
+    with zipfile.ZipFile(archive, 'w') as files:
+        files.writestr(runtime + 'runtime-ready.txt', '')
+        files.writestr(runtime + component + 'Engine.exe', marker)
+    data = archive.getvalue()
+    head = b'MZ-test-utility'
+    return head + data + updater.FOOTER.pack(
+        b'OPENHW1SETUPZIP\0', len(head), len(data), hashlib.sha256(data).digest())
+
+
 class PortableUpdaterTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='OpenHW-updater-test-')
@@ -89,6 +101,31 @@ class PortableUpdaterTests(unittest.TestCase):
             updater.apply_patch(self.root,entry('1.0','1.0.1',path),path,self.progress)
         self.assertEqual((self.root/'Launcher.exe').read_bytes(),b'launcher')
         self.unchanged_player_files()
+
+    def test_game_patch_and_component_feed_keep_newer_launcher(self):
+        target = self.root/'Launcher.exe'
+        local = utility('Launcher', '1.4.2.2', b'Beast')
+        old = utility('Launcher', '1.4', b'public')
+        target.write_bytes(local)
+        package_path = package(self.root, '1.0.1', {'OpenHW.exe':b'new', 'Launcher.exe':old})
+        row = dict(version='1.4', sha256=hashlib.sha256(old).hexdigest(), size=len(old),
+                   url='https://openhw.tech/downloads/v1.0.1/Launcher.exe')
+        manifest = dict(schema=1, channel='stable', latest='1.0.1',
+                        patches=[entry('1.0', '1.0.1', package_path)], launcher=row)
+        with patch.object(updater, 'download', return_value=package_path) as download:
+            self.assertEqual(updater.update(self.root, self.progress, manifest=manifest), '1.0.1')
+            self.assertEqual(download.call_count, 1)
+        self.assertEqual(target.read_bytes(), local)
+        self.assertEqual((self.root/'OpenHW.exe').read_bytes(), b'new')
+        self.unchanged_player_files()
+
+    def test_component_can_repair_same_version_and_install_newer_version(self):
+        target = self.root/'Updater.exe'
+        target.write_bytes(utility('Updater', '1.4.1', b'local'))
+        different = hashlib.sha256(b'different').hexdigest()
+        self.assertFalse(updater.component_needs_install(target, 'Updater', dict(version='1.4', sha256=different)))
+        self.assertTrue(updater.component_needs_install(target, 'Updater', dict(version='1.4.1', sha256=different)))
+        self.assertTrue(updater.component_needs_install(target, 'Updater', dict(version='1.4.2', sha256=different)))
 
     def test_running_launcher_refused_before_any_replacement(self):
         path = package(self.root,'1.0.1',{'OpenHW.exe':b'new','Launcher.exe':b'launcher'})

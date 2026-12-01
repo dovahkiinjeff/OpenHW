@@ -15,7 +15,7 @@ import openhw_updater as updater
 from launcher_settings import SETTINGS
 import launcher_languages
 
-VERSION = '1.4'
+VERSION = '1.4.3'
 MOD_NAME = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 LANGUAGES = ('English', 'French', 'German', 'Spanish', 'Italian')
 
@@ -214,12 +214,13 @@ def prepare_launcher_update(root, progress):
         if not route and (not component or updater.compare_versions(VERSION,component['version'])>=0):return None
         updater.stop_if_game_running()
         for patch in route:updater.download(patch,updater.inside(root,'Development/Updater/Downloads'),progress,lambda:False)
-        if component:updater.download(component,updater.inside(root,'Development/Updater/Downloads'),progress,lambda:False)
+        if component and updater.compare_versions(component['version'],VERSION)>0:
+            updater.download(component,updater.inside(root,'Development/Updater/Downloads'),progress,lambda:False)
         own=feed.get('updater')
         if not own:raise updater.UpdateError('The server has not published its update helper yet.')
-        candidate=updater.download(own,updater.inside(root,'Development/Updater/Downloads'),progress,lambda:False)
         target=updater.inside(root,'Updater.exe')
-        if not target.exists() or updater.digest(target)!=own['sha256']:
+        if updater.component_needs_install(target,'Updater',own):
+            candidate=updater.download(own,updater.inside(root,'Development/Updater/Downloads'),progress,lambda:False)
             if target.exists():backup(root,target)
             pending=updater.inside(root,'Updater.exe.update-pending')
             try:
@@ -246,13 +247,17 @@ def main():
         updater.check_update_feed(root, 'Launcher')
     elif args.verify_payload:
         from tkinter import ttk, messagebox, filedialog, simpledialog, colorchooser
+        from PIL import _imagingtk
         import extract_vanilla_ship_textures
         import openhw_launcher_ui
         import openhw_diagnostics
-        for name in ('hangar-1000.png','hangar-1440.png','hangar-2200.png','mark.png','cataclysm-data.png'):
+        for name in ('hangar-1000.png','hangar-1440.png','hangar-2200.png','mark.png','cataclysm-data.png',*openhw_launcher_ui.HWC_ASSETS):
             if not safe(root,'Development/Launcher/Theme/'+name).is_file(): raise RuntimeError('Launcher theme file missing: '+name)
         for name in ('Rajdhani-Regular.ttf','Rajdhani-Bold.ttf','ShareTechMono-Regular.ttf'):
             if not (openhw_launcher_ui.utility_font_folder(root)/name).is_file():raise RuntimeError('Launcher font missing: '+name)
+        iris = openhw_launcher_ui.iris_frame(openhw_launcher_ui.iris_layer(25), 1, 2)
+        if iris.size != (56,56) or not any(0 < alpha < 255 for alpha in iris.getchannel('A').getdata()):
+            raise RuntimeError('Launcher antialiasing self-check failed')
         updater.atomic_json(safe(root,'Development/Launcher/self-check.json'),dict(status='passed',version=VERSION,settings=len(SETTINGS),gameRun=False))
     elif args.diagnostics_report:
         from openhw_diagnostics import run

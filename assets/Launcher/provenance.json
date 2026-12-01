@@ -16,11 +16,21 @@
     "Rajdhani-Regular.ttf": "6e1fc228a8318251a6e569502ec57bac1e4656c582f92f59ccecc4688e039b98",
     "ShareTechMono-OFL.txt": "9d96f445b6e9c701428811d0177f894874f8d6f07ecc30d568c506542368f3ff",
     "ShareTechMono-Regular.ttf": "9ceab1f87414829af259c0f537573ae03ef7dd3147c0b27a36a1a0beb6732677",
-    "cataclysm-data.png": "fd2b3b5e2f285021770c892aaa32d758e619254b52cc1adfc23be02628609ac9"
+    "cataclysm-data.png": "fd2b3b5e2f285021770c892aaa32d758e619254b52cc1adfc23be02628609ac9",
+    "beast-1000.png": "da7b8c9fd995833438509be43764e9b212c67deed293cefea4a69d2e4fae983d",
+    "beast-1440.png": "579da983d00156d12e4fc6ebd0bc2f7e931e5141e04a332bb8e890dc3d11128a",
+    "beast-2200.png": "c09c0c113a4cdf293afb4a4f627d354f0fe48fc4ac161c0e3efed7ddc02e99db",
+    "beast-emblem.png": "8739ff53e4798def6966b16a0b4e42b753dd6ad8e0ed3b10e2b759570def5500",
+    "beast-eye.json": "7e9ed50937578084a8caf9bcf051792e6a6a833db661394851e0b5bc77f49932"
   },
   "cataclysm_data_art": {
     "file": "assets/Launcher/cataclysm-data.png",
     "source": "Image supplied by the project owner for the Cataclysm data picker",
     "treatment": "Original image; cropped at display time without altering the source asset"
+  },
+  "beast": {
+    "background_reference": "Owner-supplied eyeball artwork (codex-clipboard-da533147-4a44-4e67-9ce8-433b44c05c09.png)",
+    "background_treatment": "Generated refinement with a blank eye surface for Launcher gaze animation",
+    "emblem_reference": "assets/UI/cata_beast_emblem.png"
   }
 }

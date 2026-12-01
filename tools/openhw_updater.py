@@ -19,7 +19,7 @@ import urllib.parse
 import uuid
 import zipfile
 
-UPDATER_VERSION = '1.4'
+UPDATER_VERSION = '1.4.3'
 PROTOCOL = 4
 MANIFEST_URL = 'https://openhw.tech/updates/stable.json'
 FALLBACK_MANIFEST_URL = 'https://raw.githubusercontent.com/dovahkiinjeff/OpenHW/main/updates/stable.json'
@@ -58,6 +58,45 @@ def compare_versions(left, right):
 def digest(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def component_version(path, component):
+    """Read the version of a packaged utility without starting it."""
+    prefix = 'Development/'+component+'/Runtime/'
+    engine = component+'Engine.exe'
+    try:
+        with Path(path).open('rb') as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            if size < FOOTER.size:
+                return None
+            stream.seek(-FOOTER.size, 2)
+            magic, offset, count, _ = FOOTER.unpack(stream.read(FOOTER.size))
+            if magic.rstrip(b'\0') != b'OPENHW1SETUPZIP' or offset+count != size-FOOTER.size:
+                return None
+            with zipfile.ZipFile(stream) as archive:
+                names = set(archive.namelist())
+                versions = [name[len(prefix):].split('/')[0] for name in names
+                            if name.startswith(prefix) and name.endswith('/'+engine)]
+                if len(versions) != 1:
+                    return None
+                version = versions[0]
+                if any(prefix+version+'/'+name not in names
+                       for name in (engine, 'runtime-ready.txt')):
+                    return None
+                version_key(version)
+                return version
+    except (OSError, ValueError, UpdateError, zipfile.BadZipFile, struct.error):
+        return None
+
+
+def component_needs_install(path, component, release):
+    if not path.is_file():
+        return True
+    installed = component_version(path, component)
+    if installed and compare_versions(installed, release['version']) > 0:
+        return False
+    return digest(path) != release['sha256']
 
 
 def read_json(path):
@@ -476,8 +515,17 @@ def apply_patch(root, patch, package, progress, select_collection=lambda: None, 
     progress('Checking patch '+patch['to']+'...', None)
     payload, metadata = unpack_payload(package, transaction, patch)
     rows = payload['files']
-    if any(row['path'].lower() == 'launcher.exe' for row in rows) and launcher_running(root):
-        raise UpdateError('This patch updates the Launcher. Close Launcher.exe and run Updater.exe beside OpenHW.exe to finish it.')
+    launcher = next((row for row in rows if row['path'].lower() == 'launcher.exe'), None)
+    if launcher:
+        name = launcher['path']
+        current = component_version(inside(root, name), 'Launcher')
+        staged_launcher = inside(transaction/'new', name)
+        incoming = component_version(staged_launcher, 'Launcher')
+        if current and compare_versions(current, incoming or '0.0') > 0:
+            rows = [row for row in rows if row is not launcher]
+            staged_launcher.unlink()
+        elif launcher_running(root):
+            raise UpdateError('This patch updates the Launcher. Close Launcher.exe and run Updater.exe beside OpenHW.exe to finish it.')
     names = [r['path'] for r in rows]+[metadata,'version.json',
         'Development/Patches/'+patch['to']+'/applied.json']
     journal = dict(schema=1, state='prepared', prior=installed, target=patch['to'], files=[])
@@ -596,7 +644,7 @@ def install_launcher_component(root, manifest, progress, cancelled=lambda: False
     if not row: return
     validate_download(row)
     target = inside(root, 'Launcher.exe')
-    if target.is_file() and digest(target) == row['sha256']: return
+    if not component_needs_install(target, 'Launcher', row): return
     if launcher_running(root): raise UpdateError('The Launcher has not finished its automatic restart handoff yet.')
     candidate = download(row, inside(root, 'Development/Updater/Downloads'), progress, cancelled)
     if cancelled(): raise Cancelled('Update cancelled before replacing the Launcher')
@@ -708,7 +756,7 @@ def main(bundled_manifest=None):
             candidate=validate_manifest(read_json(inside(args.root,bundled_manifest)))
             installed=detect_version(args.root)
             component=candidate.get('launcher')
-            needs_repair=component and (not (args.root/'Launcher.exe').is_file() or digest(args.root/'Launcher.exe')!=component['sha256'])
+            needs_repair=component and component_needs_install(inside(args.root,'Launcher.exe'), 'Launcher', component)
             if compare_versions(installed,candidate['latest'])<0 or (compare_versions(installed,candidate['latest'])==0 and needs_repair):bootstrap_feed=candidate
         run_update(args.root, [args.wait_engine,args.wait_bootstrap], bootstrap_feed)
 
