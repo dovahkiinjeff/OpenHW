@@ -31,6 +31,7 @@
 #include "Tactics.h"
 #include "Tweak.h"
 #include "Universe.h"
+#include "UnivUpdate.h"
 
 
 #define DEBUG_AISHIP    0
@@ -2188,19 +2189,10 @@ leftsearch:
 
 Ship *aishipmineaquiretarget(Missile *mine)
 {
-    blob *MyBlob;
-    SelectCommand *shipselection;
-    //sdword shipindex = 0;
     Ship *ship;
     Ship *ShiptoRecieveShitPounding = NULL;
-    //real32 distanceSqr;
-    //vector diff;
     real32 mine_range;
-
     MissileStaticInfo *minestaticinfo = (MissileStaticInfo *)mine->staticinfo;
-
-    MyBlob = mine->collMyBlob;
-    shipselection = MyBlob->blobShips;
     if(mine->FORCE_DROPPED)
     {
         mine_range = minestaticinfo->mineRangeForced;
@@ -2392,8 +2384,9 @@ bool32 aishipGuideMine(Missile *mine)
         {
             if(!aishipFlyMineToTarget(mine,mine->target))
             {
-                //lost target, so reform wall
-                mine->mineAIState = MINE_WALL_FORMATION;
+                // Original Cataclysm map mines resume searching without a wall formation.
+                mine->mineAIState = mine->cataMapMineTag == CATA_PLACED_MINE_TAG ?
+                    MINE_SEARCH_AND_STOP : MINE_WALL_FORMATION;
             }
         }
         break;

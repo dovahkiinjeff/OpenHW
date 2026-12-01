@@ -22,7 +22,7 @@ typedef struct HwPcmStreamState {
     const int16_t *samples;
     size_t frames, position, fadeFrames;
     float volume, target, step;
-    int stopped, stopAfterFade;
+    int stopped, stopAfterFade, looping;
 } HwPcmStreamState;
 static void hwPcmFade(HwPcmStreamState *s, float volume, size_t frames, int stop)
 {
@@ -55,7 +55,11 @@ static void hwPcmMix(HwPcmStreamState *s, int16_t *output, size_t frames, float 
                 if (s->stopAfterFade) s->stopped = 1;
             }
         }
-        if (s->position == s->frames) s->stopped = 1;
+        if (s->position == s->frames)
+        {
+            if (s->looping) s->position = 0;
+            else s->stopped = 1;
+        }
     }
 }
 #endif

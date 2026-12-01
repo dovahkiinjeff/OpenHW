@@ -23,6 +23,8 @@ void hwglSurfaceEmission(float intensity);
 
 void hwglAlphaFunc(GLenum func, GLclampf ref);
 /* Scoped capital-plume shading. A nonpositive exponent disables it. */
+int hwglTracksEngineGlow(void);
+void hwglTrackEngineGlow(unsigned long long owner, unsigned int nozzle);
 void hwglEngineGlow(float red, float green, float blue, float alpha, float exponent);
 void hwglCaptureEngineIdle(float blend);
 /* Scoped self-lit, covering ship exhaust; never enable for generic FX. */
@@ -176,12 +178,13 @@ int hwglGetClipPlaneEye(float equation[4]);
 struct ID3D12Resource;
 namespace hwlegacyd3d12 {
 // Render-thread setting. Optional FX storage is allocated during replay only.
-void setFrameGenerationGuidesEnabled(bool enabled);
+void setFrameGenerationGuidesEnabled(bool enabled, bool trackEngineGlow = false);
 // Borrowed R32_FLOAT: ordinary FX use positive view Z; covering engine cores
 // use -1000000/viewZ (nearest wins MIN blending); FLT_MAX means no visible FX.
 // Bottom-up native-raster orientation, like depthResource(). Valid only after
 // this frame's world replay; final state is PIXEL|NON_PIXEL_SHADER_RESOURCE.
 ID3D12Resource *frameGenerationEffectDepthResource();
+ID3D12Resource *frameGenerationGlowMotionResource();
 // Allocation/shader/PSO failure, latched until an explicit enable edge/device reset.
 bool frameGenerationEffectDepthFailed();
 }

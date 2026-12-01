@@ -11,7 +11,11 @@ static sdword cataSoundShipObject(const Ship *ship)
         {MinelayerCorvette,-1,84},{MissileDestroyer,-1,85},
         {ResourceCollector,-1,88},{StandardFrigate,-1,91}};
     unsigned i;
-    if(IS_CATA_SHIP(ship->shiptype))return somtaaw[ship->shiptype-CATA_FIRST_SHIP];
+    if(IS_CATA_SHIP(ship->shiptype))
+    {
+        unsigned index = ship->shiptype - CATA_FIRST_SHIP;
+        return index < sizeof(somtaaw) / sizeof(somtaaw[0]) ? somtaaw[index] : -1;
+    }
     for(i=0;i<sizeof(shared)/sizeof(shared[0]);++i)
         if(shared[i].type==ship->shiptype)
             return ship->shiprace==R1?shared[i].kushan:ship->shiprace==R2?shared[i].taiidan:-1;

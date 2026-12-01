@@ -107,6 +107,7 @@ bool32 soundEventUsesCataclysm(void);
 bool32 soundEventWorldAudioAllowed(void);
 void soundEventSelectGameBanks(void);
 void soundEventCataclysmSpeech(sdword event,sdword variable);
+void soundEventPlayCataclysmBeastEmblem(void);
 sdword soundEventCataclysmSpeechEnded(void);
 void soundEventCataclysmSpeechSkip(void);
 #define speechEventFleetSpec(a,b,c,d)	speechEventQueue(a, b, c, -1, 0, d, -1, 5.0f, -1)
@@ -132,6 +133,7 @@ void soundEventStopCD(void);
 
 /* Streamed Music functions */
 void soundEventPlayMusic(sdword tracknum);
+void soundEventPlayFrontendMusic(void);
 void soundEventStopMusic(real32 fadetime);
 void soundEventStopTrack(sdword tracknum, real32 fadetime);
 void musicEventNextTrack(void);

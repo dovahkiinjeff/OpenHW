@@ -68,6 +68,7 @@
 #include "NetCheck.h"
 #include "NIS.h"
 #include "Options.h"
+#include "ModernUI.h"
 #include "Particle.h"
 #include "PiePlate.h"
 #include "Ping.h"
@@ -675,6 +676,7 @@ scriptEntry utyOptionsList[] =
     {"frameRateLimit",      scriptSetUdwordCB, &mainFrameRateLimit},
     {"vSync",               scriptSetUdwordCB, &mainVSync},
     {"uiScalePercent",      scriptSetUdwordCB, &mainUIScalePercent},
+    {"menuTheme",           scriptSetUdwordCB, &modernUIMenuTheme},
     {"raytracing",          scriptSetUdwordCB, &mainRaytracing},
     {"fxLightStrength",      scriptSetUdwordCB, &mainFxLightingStrengthPercent},
     {"weaponOriginLightIntensity", scriptSetUdwordCB, &mainWeaponOriginLightIntensityPercent},
@@ -3269,13 +3271,13 @@ void utyGameQuitToMain(char *name, featom *atom)
     {
         psModeBegin("Plugscreens\\", PMF_CanSkip);
         psScreenStart("BuyHomeworld0.plug");
-        soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+        soundEventPlayFrontendMusic();
         utyPlugScreens = FALSE;
         return;
     }
     else
     {
-        soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+        soundEventPlayFrontendMusic();
     }
 #else
     if (utyCreditsSequence)
@@ -3287,7 +3289,7 @@ void utyGameQuitToMain(char *name, featom *atom)
     }
     else
     {
-        soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+        soundEventPlayFrontendMusic();
     }
 #endif
     if (networkgame)
@@ -4528,7 +4530,7 @@ char *utyGameSystemsInit(void)
 
     utyStartupTaskBegin("systems.music", "Starting menu audio");
     utyStartupStage("front-end music begin");
-    soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+    soundEventPlayFrontendMusic();
     utyStartupStage("front-end music complete");
     utyStartupTaskComplete("systems.music", "Menu audio initialized");
     utyStartupStage("front-end content ready");

@@ -251,6 +251,39 @@ int main(int argc,char** argv){
                 "Production startup path could not open owned Mission 3");
             require(hwCataDataView((mission3Directory+"ResourceSphere_1.missphere").c_str(),&size)!=nullptr && size>0,
                 "Owned Cataclysm Mission 3 resource sphere is missing");
+            {
+                unsigned base = 99, maximum = 99;
+                require(hwCataWeaponDamage(0, 0) == 80.0f &&
+                    hwCataWeaponDamage(0, 1) == 75.0f && hwCataWeaponDamage(0, 2) == 50.0f,
+                    "Original weapon armour columns differ");
+                require(hwCataShipArmourInfo(1, &base, &maximum) && base == 0 && maximum == 1,
+                    "Original Acolyte armour cap differs");
+                require(hwCataShipArmourInfo(14, &base, &maximum) && base == 0 && maximum == 2,
+                    "Original Worker armour cap differs");
+                require(hwCataShipArmourInfo(140, &base, &maximum) && base == 0 && maximum == 0,
+                    "Original Ecclesiam must have its own armour record");
+                require(hwCataArmourUpgradeTime(1) == 20.0f && hwCataArmourUpgradeTime(2) == 30.0f,
+                    "Original armour installation times differ");
+                require(hwCataTechnologyIndex("TECH_ARMOUR2") == 14 &&
+                    hwCataTechnologyIndex("TECH_ARMOUR3") == 15,
+                    "Original armour research indices differ");
+
+                const auto *sphere = (const char *)hwCataDataView(
+                    "Cataclysm/SinglePlayer/Mission03/ResourceSphere_1.missphere", &size);
+                require(sphere && size > 0, "Owned Mission 3 placement sphere is missing");
+                std::istringstream records(std::string(sphere, size));
+                std::string record;
+                unsigned count = 0;
+                while (std::getline(records, record))
+                    if (record.rfind("Mine ", 0) == 0)
+                        ++count;
+                require(count == 199, "Original Mission 3 playable minefield layout differs");
+                require(hwCataDataView("Cataclysm/RACE_DERELICT/Mine.shp", &size) && size > 0 &&
+                    hwCataDataView("Cataclysm/RACE_DERELICT/Mine.lod", &size) && size > 0 &&
+                    hwCataDataView("Cataclysm/RACE_DERELICT/Mine/Rl0/LOD0/Mine.mex", &size) && size > 0,
+                    "Original derelict mine asset bindings are missing");
+                std::puts("Verified 199 owned Mission 3 mine placements and original weapon/armour data.");
+            }
             require(hwCataDataView("Cataclysm/BTG/Mission03.btg",&size)!=nullptr && size>0 &&
                 hwCataDataView("Cataclysm/HSF/Mission03.hsf",&size)!=nullptr && size>0,
                 "Owned Cataclysm Mission 3 backdrop or lighting is missing");
@@ -268,6 +301,20 @@ int main(int argc,char** argv){
                 0x100020de,0x1000215c,0x1000215d,0x1000215e,0x1000215f,0x10002160,0x10002161,
                 0x10002163,0x10002164,0x10002165,0x10002166,0x10002167,0x100080d7,0x100080d9,
                 0x100080db,0x100080dd,0x020012ca};
+            {
+                CataSpeechPhrase phrase{};
+                char path[1024];
+                require(hwCataSpeechPhrase(283, 0, &phrase, error, sizeof(error)), error);
+                require(phrase.count == 1 && hwCataAudioPath("SectSpeech.vce", path, sizeof(path)),
+                    "Beast emblem must resolve to one owned speech patch");
+                std::ifstream voice(path, std::ios::binary);
+                voice.seekg(phrase.offsets[0]);
+                char info[16]{};
+                voice.read(info, sizeof(info));
+                require(voice.good() && std::memcmp(info, "INFO\x08\x00\x00\x00We live.", sizeof(info)) == 0,
+                    "Wrong subtitle for the Beast emblem cue");
+                std::puts("Verified original Cataclysm speech event 283 (We live.).");
+            }
             for(auto event:speechEvents){CataSpeechPhrase phrase{};require(hwCataSpeechPhrase(event,0,&phrase,error,sizeof(error))!=0,error);
                 require(phrase.count>0 && phrase.bitrate>0 && phrase.durationMilliseconds>0,"Invalid Mission 1 speech descriptor");}
             std::puts("Resolved all 22 Mission 1 speech events and original campaign text.");

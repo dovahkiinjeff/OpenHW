@@ -24,6 +24,7 @@
 #include "CommandWrap.h"
 #include "Dock.h"
 #include "Formation.h"
+#include "LevelLoad.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -79,6 +80,8 @@ void cataCampaignInitializeArrival(void)
     savedSet("CataPreserveLockout", FALSE);
     savedSet("RecentlyLoaded", FALSE);
     savedSet("ShipsHaveArrived", FALSE);
+    if (spGetCurrentMission() == MISSION_CATA_3_ECCLESIAM)
+        savedSet("CataMapMinesLoaded", TRUE);
 }
 
 bool32 cataCampaignCanLoadMission(MissionEnum mission)
@@ -264,6 +267,11 @@ void cataCampaignAfterLoad(void)
     cataCampaignRepairBoundaryOrders();
     cataShipSyncComponents();
     savedSet("RecentlyLoaded",1);
+    if (spGetCurrentMission() == MISSION_CATA_3_ECCLESIAM && !aivarFind("CataMapMinesLoaded"))
+    {
+        levelRestoreCataclysmMission3Mines();
+        savedSet("CataMapMinesLoaded", TRUE);
+    }
     if(spGetCurrentMission()!=MISSION_CATA_1_HIIGARA)return;
     arrived=aivarFind("ShipsHaveArrived");
     if (!arrived || !aivarValueGet(arrived)) return;

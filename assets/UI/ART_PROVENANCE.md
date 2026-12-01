@@ -1,12 +1,12 @@
 # Homeworld Modern interface artwork
 
-Every raster plate in this folder is composed exclusively from the official
-Homeworld concept-art archive supplied by the project owner. No generated
-imagery is used.
+The interface plates use Homeworld concept art supplied by the project owner.
+The HWC main menu uses a painting supplied by the project owner.
 
 | Output | Archive source | Treatment |
 | --- | --- | --- |
 | `menu_backdrop.png` | `TG_galaxy map.jpg` | 16:9 crop, restrained color and left-to-right command-interface grade |
+| `cata_menu_backdrop.png` | Project-owner Beast ship painting | Source-faithful 3840 × 2160 upscale |
 | `campaign_plate.png` | `RC_newpathcomp07.jpg` | 16:9 campaign-map crop and subdued presentation grade |
 | `fleet_plate.png` | `RC_P1 Cover.jpg` | 16:9 ship study crop and subdued presentation grade |
 | `systems_plate.png` | `AK_Main Hangar.jpg` | 16:9 crop, monochrome/cyan technical grade |

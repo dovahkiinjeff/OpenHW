@@ -70185,6 +70185,11 @@
       "public_domain_claim": false
     },
     {
+      "path": "Content/ui/cata_beast_emblem.png",
+      "category": "supplied-concept-art",
+      "sha256": "cc88c9c15b0c42480b94bfa9346e3b9298bfcc390a1b973ad8530813e763fcf2"
+    },
+    {
       "path": "Content/ui/cata_beast_ship.png",
       "category": "supplied-concept-art",
       "sha256": "4c31ad281abd722526dd5dcec62439ee667ccc130ef6887b8cfe3dd19594ba30"
@@ -70198,6 +70203,11 @@
       "path": "Content/ui/cata_kuun_lan.png",
       "category": "supplied-concept-art",
       "sha256": "f8e8fcd506ba38d1e9128f55fecd03ba87abcc3d374f35d2785d7f213eaae0a9"
+    },
+    {
+      "path": "Content/ui/cata_menu_backdrop.png",
+      "category": "supplied-concept-art",
+      "sha256": "3a2a572d1443e79446afbb52a9ad2f38c9fd7a18a117528410f4f6b43428ab18"
     },
     {
       "path": "Content/ui/cata_patrolcraft.png",

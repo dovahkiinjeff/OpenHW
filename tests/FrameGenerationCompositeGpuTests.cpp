@@ -104,5 +104,49 @@ int main(int argc,char **argv)try {
         if(differences)std::cerr<<"resolved="<<resolved<<" effects="<<effects<<" display="<<display<<" differences="<<differences<<" max="<<maxError<<'\n';
         require(differences==0,"FG display reuse must match every final RGBA byte");++cases;
     }
-    std::cout<<"PASS: "<<cases<<" production presenter cases, exact RGBA parity with FG scene reuse\n";return 0;
+    // Cataclysm's BTG fills color alpha even where the depth is clear.
+    std::vector<float> opaqueSky(width * height * 4, 0.0f);
+    for (unsigned i = 3; i < opaqueSky.size(); i += 4) opaqueSky[i] = 1.0f;
+    const auto sky = texture(&opaqueSky);
+    auto makeDepth = [&](float value) {
+        const std::vector<float> pixels(width * height, value);
+        D3D11_TEXTURE2D_DESC desc = {};
+        desc.Width = width; desc.Height = height;
+        desc.MipLevels = desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_R32_FLOAT; desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        const D3D11_SUBRESOURCE_DATA initial = { pixels.data(), width * sizeof(float), 0 };
+        Texture result;
+        check(device->CreateTexture2D(&desc, &initial, &result.resource), "flare depth");
+        check(device->CreateShaderResourceView(result.resource.Get(), nullptr, &result.srv), "flare depth SRV");
+        return result;
+    };
+    const auto skyDepth = makeDepth(1.0f);
+    const auto hullDepth = makeDepth(0.7f);
+    auto renderFlare = [&](ID3D11ShaderResourceView *rasterDepth, unsigned flags) {
+        std::array<unsigned,64> values = {};
+        auto set = [&](unsigned index, float value) { std::memcpy(&values[index], &value, 4); };
+        values[2] = 1; values[16] = flags; values[60] = 1000 | (1000u << 16u);
+        for (unsigned i : {8u, 9u}) set(i, .5f);
+        for (unsigned i : {13u, 14u, 15u}) set(i, 1.0f);
+        context->UpdateSubresource(constants.Get(), 0, nullptr, values.data(), 0, 0);
+        ID3D11ShaderResourceView *views[] = {sky.srv.Get(), nullptr, sky.srv.Get(),
+            nullptr, nullptr, sky.srv.Get(), nullptr, nullptr, rasterDepth};
+        context->PSSetShaderResources(0, 9, views);
+        auto *target = reference.rtv.Get();
+        context->OMSetRenderTargets(1, &target, nullptr);
+        context->PSSetShader(production.Get(), nullptr, 0);
+        context->Draw(3, 0);
+        context->OMSetRenderTargets(0, nullptr, nullptr);
+        return read(reference);
+    };
+    const auto disabled = renderFlare(skyDepth.srv.Get(), 9u);
+    require(renderFlare(skyDepth.srv.Get(), 11u) != disabled,
+        "modern flare must show on a clear BTG sky with opaque color alpha");
+    require(renderFlare(hullDepth.srv.Get(), 11u) == disabled,
+        "opaque raster geometry must occlude the modern flare");
+    require(renderFlare(nullptr, 3u) == disabled,
+        "compatibility fallback must continue to respect color coverage");
+    std::cout<<"PASS: "<<cases<<" production presenter cases, exact RGBA parity with FG scene reuse, and BTG flare visibility\n";
+    return 0;
 }catch(const std::exception &error){std::cerr<<error.what()<<'\n';return 1;}

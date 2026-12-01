@@ -606,7 +606,7 @@ DEFINE_TASK(psRenderTaskFunction)
                         psFadeLevel = psLastFadeLevel = 0;
                         psFadeStartTime = taskTimeElapsed;
                         regRecursiveSetDirty(psBaseRegion);
-                        soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+                        soundEventPlayFrontendMusic();
                     }
                 }
             }
@@ -627,7 +627,7 @@ DEFINE_TASK(psRenderTaskFunction)
                         if (bitTest(psGlobalFlags, PMF_MusicTrack))
                         {                                   //if there is a music track to stop
                             soundEventStopMusic(psFadeTime);
-                            soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+                            soundEventPlayFrontendMusic();
                         }
                     }
                 }

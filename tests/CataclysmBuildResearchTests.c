@@ -15,7 +15,8 @@ int hwCataResearchDuration(const char *name){
     if(!strcmp(name,"TECH_DRIVE_FIGHTER"))return 45;
     if(!strcmp(name,"TECH_MIMIC"))return 200;
     if(!strcmp(name,"TECH_MICRO_SHIP"))return 100;
-    if(!strcmp(name,"TECH_MISSILE"))return 150;
+    if(!strcmp(name,"TECH_ARMOUR2"))return 100;
+    if(!strcmp(name,"TECH_MISSILE") || !strcmp(name,"TECH_ARMOUR3"))return 150;
     CHECK(0);return 0;
 }
 void cataScriptFault(const char *message){fprintf(stderr,"%s\n",message);exit(1);}
@@ -36,6 +37,10 @@ int main(void)
     CHECK(cataCampaignTechSlot("TECH_REPAIR")==CATA_REPAIR_TECH);
     CHECK(cataCampaignTechSlot("TECH_SALVAGE")==CATA_SALVAGE_TECH);
     CHECK(cataCampaignTechSlot("TECH_MISSILE")==CATA_MISSILE_TECH);
+    CHECK(cataCampaignTechSlot("TECH_ARMOUR2")==CATA_ARMOUR2_TECH);
+    CHECK(player.researchinfo.techstat->TimeToComplete[CATA_ARMOUR2_TECH]==100);
+    CHECK(player.researchinfo.techstat->TimeToComplete[CATA_ARMOUR3_TECH]==150);
+    CHECK(player.researchinfo.techstat->TechNeededToResearch[CATA_ARMOUR3_TECH]==TechToBit(CATA_ARMOUR2_TECH));
     CHECK(!strcmp(cataCampaignTechTitle(CATA_MISSILE_TECH),"Missile Launcher"));
     CHECK(cataCampaignTechSlot("unknown")==-1);
     CHECK(!strcmp(cataCampaignTechName(CATA_LINK_TECH),"TECH_LINK"));

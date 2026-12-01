@@ -2,12 +2,12 @@
 
 [![OpenHW](assets/UI/startup_splash.png)](https://github.com/dovahkiinjeff/OpenHW/releases/latest)
 
-[**Download the complete OpenHW 1.4 installer**](https://openhw.tech/downloads/v1.4/OpenHW-Setup.exe) · [1.4 release notes](RELEASE_NOTES_1.4.md) · [Release and source](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4) · [Contributors](https://openhw.tech/#/contributors)
+[**Download OpenHW**](https://openhw.tech/#/download) · [Latest release notes and source](https://github.com/dovahkiinjeff/OpenHW/releases/latest) · [Contributors](https://openhw.tech/#/contributors)
 
 ## Quick start
 
-- **New players:** Install your owned **Homeworld Remastered Collection**, including **Homeworld 1 Classic**. Run the full 1.4 installer in a new writable OpenHW folder. When setup asks for game data, select the **Homeworld Remastered Collection** folder. Once setup finishes, open **Launcher.exe** to play.
-- **Existing players:** Close the game, open **Launcher.exe** in your current OpenHW folder and choose **Update now** to reach 1.4. Don't run the fresh installer over your existing OpenHW installation.
+- **New players:** Install your owned **Homeworld Remastered Collection**, including **Homeworld 1 Classic**. Get the current full installer from the [Downloads page](https://openhw.tech/#/download) and run it in a new writable OpenHW folder. When setup asks for game data, select the **Homeworld Remastered Collection** folder. Once setup finishes, open **Launcher.exe** to play.
+- **Existing players:** Close the game, open **Launcher.exe** in your current OpenHW folder and choose **Update now** when it appears. Don't run the fresh installer over your existing OpenHW installation.
 
 ## Cataclysm campaign preview
 
@@ -16,7 +16,7 @@
 3. Start OpenHW and choose **Story → Cataclysm**.
 
 > [!NOTE]
-> Mission 3 support is experimental in 1.4. Its mission callbacks require a compatible executable from your owned Cataclysm or Emergence installation. The full campaign is still in progress. See the [1.4 Cataclysm notes](RELEASE_NOTES_1.4.md#cataclysm).
+> Mission 3 support, introduced in 1.4, is experimental. Its mission callbacks require a compatible executable from your owned Cataclysm or Emergence installation. The full campaign is still in progress. See the [1.4 Cataclysm notes](RELEASE_NOTES_1.4.md#cataclysm).
 
 Thanks to **Down23** for the playtest report behind the early campaign fixes. Cataclysm Remastered assets are by **Herocrafter1987**. See [third-party notices](THIRD_PARTY_NOTICES.md).
 

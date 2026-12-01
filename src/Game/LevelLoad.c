@@ -73,6 +73,7 @@ ResourceDistribution resourceDistTemplate;
 static void scriptSetDerelictCB     (char *directory, char *field, void *dataToFillIn);
 static void scriptSetResourcesCB    (char *directory, char *field, void *dataToFillIn);
 static void scriptSetShipsCB        (char *directory, char *field, void *dataToFillIn);
+static void scriptSetCataMineCB(char *directory, char *field, void *dataToFillIn);
 static void scriptSetCataSlipgateCB (char *directory, char *field, void *dataToFillIn);
 static void scriptPreCataSlipgateCB (char *directory, char *field, void *dataToFillIn);
 static void scriptSetAIPointCB      (char *directory, char *field, void *dataToFillIn);
@@ -120,6 +121,7 @@ scriptStructEntry GasCloudDistScriptTable[] =
 scriptStructEntry MissionSphereScriptTable[] =
 {
     { "Ships",     scriptSetShipsCB,     0, 0 },
+    { "Mine",     scriptSetCataMineCB, 0, 0 },
     { "Slipgate",  scriptSetCataSlipgateCB,0,0 },
     { "AIPoint",   scriptSetAIPointCB,   0, 0 },
     { "AIPath",    scriptSetAIPathCB,    0, 0 },
@@ -895,6 +897,45 @@ bool32 isCapturableCapitalShip(ShipType shiptype)
     }
     return FALSE;
 }
+static void scriptSetCataMineCB(char *directory, char *field, void *data)
+{
+    const MissionSphereInfo *sphere = data;
+    vector local, position;
+    real32 yaw;
+    matrix rotation;
+    (void)directory;
+
+    if (!singlePlayerGame || !hwIsCataclysmMission(spGetCurrentMission()))
+        return;
+
+    RemoveCommasFromString(field);
+    if (sscanf(field, "%f %f %f %f", &local.x, &local.y, &local.z, &yaw) != 4 ||
+        !isfinite(local.x) || !isfinite(local.y) || !isfinite(local.z) || !isfinite(yaw))
+        dbgFatalf(DBG_Loc, "Invalid Cataclysm mine placement: %s", field);
+
+    position = local;
+    yaw = DEG_TO_RAD(yaw);
+    if (!missionman)
+    {
+        matMakeRotAboutZ(&rotation, (real32)cos(sphere->sphererotz), (real32)sin(sphere->sphererotz));
+        matMultiplyMatByVec(&position, &rotation, &local);
+        vecAddTo(position, sphere->position);
+        yaw += sphere->sphererotz;
+    }
+    univAddCataclysmMapMine(&position, yaw);
+}
+
+void levelRestoreCataclysmMission3Mines(void)
+{
+    static scriptStructEntry mineRecords[] = {
+        { "Mine", scriptSetCataMineCB, 0, 0 },
+        END_SCRIPT_STRUCT_ENTRY
+    };
+    MissionSphereInfo sphere = {0}; /* Mission 3's original sphere has origin and yaw zero. */
+    scriptSetStruct("Cataclysm\\SinglePlayer\\Mission03\\", "ResourceSphere_1.missphere",
+                    mineRecords, (ubyte *)&sphere);
+}
+
 static void scriptPreCataSlipgateCB(char *directory,char *field,void *data)
 {
     CataSlipgateRecord record;(void)directory;(void)data;

@@ -2691,7 +2691,8 @@ Missile *LoadMissile(SaveChunk *chunk)
     else
     {
         dbgAssertOrIgnore(missile->missileType == MISSILE_Mine);
-        missile->staticinfo = &mineStaticInfos[missile->race];
+        missile->staticinfo = missile->cataMapMineTag == CATA_PLACED_MINE_TAG ?
+            universeCataclysmMineStatic() : &mineStaticInfos[missile->race];
     }
 
     if (missile->clampInfo != NULL)
@@ -2712,6 +2713,8 @@ void FixMissile(Missile *missile)
     missile->target = SpaceObjRegistryGetTarget((sdword)missile->target);
 
     missile->hitEffect = saveIndexToEtglodGunEvent((sdword)missile->hitEffect);
+    if (missile->missileType == MISSILE_Mine && missile->cataMapMineTag == CATA_PLACED_MINE_TAG)
+        univAssignCataclysmMapMineOwner(missile);
 
     missile->formationinfo = ConvertNumToPointerInList(&universe.MineFormationList,(sdword)missile->formationinfo);
 

@@ -17,7 +17,7 @@ def defaults(text):
 
 def stage(repo, profile, destination, normal_build=None, diagnostic_build=None, tools_dir=None,
           version=None, launcher=None, updater=None):
-    from release_content_policy import verify_profile
+    from release_content_policy import RUNTIME_SUPPLIED, verify_profile
     repo,profile,destination=map(lambda p:Path(p).resolve(),(repo,profile,destination))
     if version is None:version=json.loads((repo/'updates/stable.json').read_text())['latest']
     from openhw_updater import version_key
@@ -66,7 +66,8 @@ def stage(repo, profile, destination, normal_build=None, diagnostic_build=None, 
     for name in ('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'):
         shutil.copyfile(imports/name,runtime/name)
     (runtime/'Data/UI').mkdir(parents=True,exist_ok=True)
-    shutil.copyfile(repo/'assets/UI/archive_signal.wav',runtime/'Data/UI/archive_signal.wav')
+    for name in RUNTIME_SUPPLIED:
+        shutil.copyfile(repo/'assets/UI'/Path(name).name, runtime/name)
     (runtime/'Homeworld.cfg').write_text(defaults((profile/'defaults.cfg').read_text()))
     for path in (profile/'Presets').glob('*.cfg'):shutil.copyfile(path,runtime/path.name)
     (runtime/'openhw.portable').write_text('OpenHW '+version+' portable installation\n')

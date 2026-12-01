@@ -22,7 +22,9 @@ struct FGEffectGuideCamera
 // resolution; optional R32_FLOAT positive view-Z at full output resolution,
 // bottom-up (FLT_MAX empty; covering engine cores encode -1000000/viewZ);
 // optional R32G32_FLOAT ray-distance/opacity cloud
-// guide, top-down ((0,0) empty). Every input must include NPSR state.
+// guide, top-down ((0,0) empty); optional bottom-up R16G16B16A16_FLOAT glow
+// motion at the native guide dimensions (weighted UV motion in xy, weight
+// in z). Every input must include NPSR state.
 // Opaque depth/motion is preserved exactly except where a covering engine
 // core is in front. Ordinary translucent native FX exclude the opaque 3x3
 // neighborhood; clear-sky trails retain their finite motion.
@@ -33,7 +35,7 @@ bool fgEffectGuidesPrepare(ID3D12GraphicsCommandList *commands,
     ID3D12Device *device, unsigned int flightSlot,
     ID3D12Resource *opaqueDepth, ID3D12Resource *opaquePixelMotion,
     ID3D12Resource *nativeFxLinearDepth, ID3D12Resource *cloudDistanceOpacity,
-    const FGEffectGuideCamera &camera, bool reset);
+    const FGEffectGuideCamera &camera, bool reset, ID3D12Resource *nativeGlowMotion = nullptr);
 
 // Borrowed, valid through this slot's fence: depth NPSR, motion PSR|NPSR.
 ID3D12Resource *fgEffectGuidesDepth(void);

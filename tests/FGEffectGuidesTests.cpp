@@ -153,7 +153,7 @@ struct Fixture
     Texture texture(unsigned w, unsigned h, DXGI_FORMAT format, const void *data,
         D3D12_RESOURCE_STATES readState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
     {
-        Texture output; output.width = w; output.height = h; output.bytes = format == DXGI_FORMAT_R32G32_FLOAT ? 8 : 4;
+        Texture output; output.width = w; output.height = h; output.bytes = format == DXGI_FORMAT_R32G32_FLOAT || format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4;
         output.readState = readState;
         D3D12_RESOURCE_DESC description{}; description.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         description.Width = w; description.Height = h; description.DepthOrArraySize = 1;
@@ -220,18 +220,20 @@ Output run(Fixture &f, unsigned w, unsigned h, const std::vector<float> &baseDep
     const std::vector<std::array<float, 2>> *cloud, unsigned cw, unsigned ch,
     const hwmodern::FGEffectGuideCamera &previous, hwmodern::FGEffectGuideCamera current,
     bool reset = false, bool failHistory = false,
-    bool omitPreviousNative = false, bool omitPreviousCloud = false)
+    bool omitPreviousNative = false, bool omitPreviousCloud = false,
+    const std::vector<std::array<std::uint16_t, 4>> *glows = nullptr)
 {
     hwmodern::fgEffectGuidesReleaseDevice(); f.begin();
     auto depth = f.texture(w, h, DXGI_FORMAT_R32_FLOAT, baseDepth.data());
     auto motion = f.texture(w, h, DXGI_FORMAT_R16G16_FLOAT, baseMotion.data(), hwmodern::motionRead);
-    Texture nativeTexture, cloudTexture;
+    Texture nativeTexture, cloudTexture, glowTexture;
+    if (glows) glowTexture = f.texture(nw, nh, DXGI_FORMAT_R16G16B16A16_FLOAT, glows->data());
     if (native) nativeTexture = f.texture(nw, nh, DXGI_FORMAT_R32_FLOAT, native->data());
     if (cloud) cloudTexture = f.texture(cw, ch, DXGI_FORMAT_R32G32_FLOAT, cloud->data());
     const auto prepare = [&](const hwmodern::FGEffectGuideCamera &camera, unsigned slot, bool clear, bool warm = false) {
         return hwmodern::fgEffectGuidesPrepare(f.commands.Get(), f.device.Get(), slot,
             depth.resource.Get(), motion.resource.Get(), warm && omitPreviousNative ? nullptr : nativeTexture.resource.Get(),
-            warm && omitPreviousCloud ? nullptr : cloudTexture.resource.Get(), camera, clear);
+            warm && omitPreviousCloud ? nullptr : cloudTexture.resource.Get(), camera, clear, glowTexture.resource.Get());
     };
     require(prepare(previous, 0, true, true), "warm previous camera dispatch");
     // These are two frames, not two prepares inside one unsubmitted frame.
@@ -330,6 +332,21 @@ void gpuTests(Fixture &f)
         "native trail motion over sky has finite depth so AMD interpolation retains it");
     require(std::memcmp(out.motion.data() + (pixel - w) * 4, motion.data() + pixel - w, 4) == 0,
         "bottom-up full-output native guide selects correct input row");
+    std::vector<std::array<std::uint16_t, 4>> glow(nw * nh);
+    glow[sy * nw + sx] = {0xb000, 0x2c00, 0x3800, 0}; // weighted (-1/4, 1/8) UV
+    out = run(f, w, h, base, motion, &native, nw, nh, nullptr, 0, 0,
+        previous, current, false, false, false, false, &glow);
+    require(out.mx(pixel) == -static_cast<float>(w) * .25f && out.my(pixel) == h * .125f,
+        "attached glow uses projected nozzle motion rather than camera-only motion");
+    auto hullBelowGlow = base;
+    hullBelowGlow[pixel] = deviceDepth(200);
+    out = run(f, w, h, hullBelowGlow, motion, &native, nw, nh, nullptr, 0, 0,
+        previous, current, false, false, false, false, &glow);
+    require(out.z(pixel) == hullBelowGlow[pixel] && out.mx(pixel) == 1.25f && out.my(pixel) == -2.5f,
+        "soft glow over an opaque hull keeps the hull motion");
+    out = run(f, w, h, base, motion, &native, nw, nh, nullptr, 0, 0,
+        previous, current, true, false, false, false, &glow);
+    require(out.mx(pixel) == 0 && out.my(pixel) == 0, "camera cuts discard nozzle history");
     out = run(f, w, h, base, motion, &native, nw, nh, nullptr, 0, 0, previous, current, true);
     require(out.mx(pixel) == 0 && out.my(pixel) == 0, "camera-cut reset clears selected FX motion");
     current.frameId = 8;

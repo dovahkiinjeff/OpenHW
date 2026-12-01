@@ -2,6 +2,7 @@
 #include "CataclysmCampaign.h"
 #include "CataclysmShips.h"
 #include "CataclysmSalvage.h"
+#include "MinelayerCorvette.h"
 #include "NavigationOrders.h"
 #include "../Network/MatchRules.h"
 #include "../Network/DedicatedServer.h"
@@ -797,6 +798,65 @@ Missile *univAddMissile(ShipRace race)
     listAddNode(&universe.MissileList,&(missile->missilelink),missile);
 
     return(missile);
+}
+
+/* 004a3f20 uses the enemy player in story missions: B6DA30 is the
+   original player array at B67500 plus one 6530-byte player. */
+void univAssignCataclysmMapMineOwner(Missile *mine)
+{
+    Player *enemy = &universe.players[1];
+
+    if (mine->playerowner == enemy)
+        return;
+    if (mine->playerowner != NULL)
+    {
+        /* A save from the first minefield build may be pursuing the enemy's
+           own ships. Drop the old lock and let the mine search again. */
+        mine->target = NULL;
+        mine->mineAIState = MINE_SEARCH_AND_STOP;
+        vecZeroVector(mine->posinfo.velocity);
+        vecZeroVector(mine->posinfo.force);
+        vecZeroVector(mine->rotinfo.rotspeed);
+        vecZeroVector(mine->rotinfo.torque);
+    }
+    mine->playerowner = enemy;
+    mine->race = enemy->race; /* Effect index. Geometry uses RACE_DERELICT. */
+    mine->hitEffect = etgGunEventTable[mine->race][GS_MineLauncher][EGT_GunHit];
+}
+
+/* Authored mines have a faction and no launching ship. */
+void univAddCataclysmMapMine(const vector *position, real32 yaw)
+{
+    MissileStaticInfo *info = universeCataclysmMineStatic();
+    Missile *mine = memAlloc(sizeof(*mine), "Cataclysm map mine", 0);
+
+    memset(mine, 0, sizeof(*mine));
+    mine->objtype = OBJ_MissileType;
+    mine->flags = SOF_Rotatable | SOF_Impactable | SOF_NotBumpable | SOF_Targetable;
+    mine->staticinfo = info;
+    mine->missileType = MISSILE_Mine;
+    mine->soundType = GS_MineLauncher;
+    mine->cataMapMineTag = CATA_PLACED_MINE_TAG;
+    mine->mineAIState = MINE_DROP_ATTACK;
+    univAssignCataclysmMapMineOwner(mine);
+    mine->damage = 5000.0f;
+    mine->totallifetime = 1.0e21f;
+    mine->maxtraveldist = info->staticheader.maxvelocity * universe.phystimeelapsed;
+    mine->health = info->maxhealth;
+    memcpy(mine->nonstatvars.thruststrength, info->thruststrengthstat, sizeof(info->thruststrengthstat));
+    memcpy(mine->nonstatvars.rotstrength, info->rotstrengthstat, sizeof(info->rotstrengthstat));
+    memcpy(mine->nonstatvars.turnspeed, info->turnspeedstat, sizeof(info->turnspeedstat));
+    mine->missileID.missileNumber = universe.missileNumber++;
+    mine->posinfo.position = *position;
+    mine->rotinfo.coordsys = IdentityMatrix;
+    univRotateObjYaw((SpaceObjRot *)mine, yaw);
+    SET_MOVING_LINEARLY(mine->posinfo.isMoving);
+    mine->posinfo.haventCalculatedDist = TRUE;
+    collAddSpaceObjToCollBlobs((SpaceObj *)mine);
+
+    listAddNode(&universe.SpaceObjList, &mine->objlink, mine);
+    listAddNode(&universe.ImpactableList, &mine->impactablelink, mine);
+    listAddNode(&universe.MissileList, &mine->missilelink, mine);
 }
 
 /*-----------------------------------------------------------------------------
@@ -1672,7 +1732,12 @@ Ship *univCreateShip(ShipType shiptype,ShipRace shiprace,vector *shippos,struct 
     {
         ((ShipStaticInfo *)newship->staticinfo)->custshipheader.CustShipInit(newship);
     }
-    if(singlePlayerGame && IS_CATA_SHIP(shiptype))cataCampaignInitializeShipUpgrades(newship);
+    if (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()))
+    {
+        newship->cataArmourLevel = cataCampaignInitialArmour(newship);
+        if (IS_CATA_SHIP(shiptype))
+            cataCampaignInitializeShipUpgrades(newship);
+    }
 
     //lightning effect stuff
     newship->lightning[0] = NULL;
@@ -3296,6 +3361,8 @@ void univBulletCollidedWithTarget(SpaceObjRotImpTarg *target,StaticHeader *targe
     udword intDamage;
     real32 targetScale;
 
+    if (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()))
+        damagetaken = cataShipApplyArmourToBullet(target, bullet);
     /* Apply veterancy at the common impact point so every bullet/beam firing
        branch receives the bonus exactly once. */
     damagetaken *= veterancyFactor(bulletowner);
@@ -5138,7 +5205,12 @@ void DeleteDeadMissile(Missile *missile, sdword deathBy)
     bobObjectDied((SpaceObj *)missile,&universe.collBlobList);
     pingObjectDied((SpaceObj *)missile);
     if (missile->missileType == MISSILE_Mine)
+    {
+        // Cataclysm mission briefings can focus on a live mine.
+        if (universe.mainCameraCommand.currentCameraStack)
+            ccRemoveShip(&universe.mainCameraCommand,(Ship *)missile);
         kasSelectionObjectDied((SpaceObj *)missile);
+    }
 
     univRemoveAllTargetReferencesFromBullets((SpaceObjRotImpTarg *)missile);
     univRemoveAllTargetReferencesFromMissiles((SpaceObjRotImpTarg *)missile);

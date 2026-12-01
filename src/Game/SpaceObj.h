@@ -1359,7 +1359,7 @@ typedef struct Ship         // Ship object
     bool32 isDodging;                 //flag, true if ship is performing a dodge
     real32 DodgeTime;               //variable used to control when a ship will stop dodging
     uword  DodgeDir;
-    uword  pad2;
+    uword  cataArmourLevel;         // reused saved padding, zero is the original base armour
     bool32 tacticsFormationVar1;      //variable for formation attacking
     udword DodgeFlag;               //info flag for dodging
     sdword tactics_ordertype;       //ships order type convulved into the Tactics Domain
@@ -1524,7 +1524,7 @@ typedef struct
     real32 damage;
     sdword haveCheckedForLoss;
     MissileID missileID;
-    uword pad2;
+    uword cataMapMineTag;           // reused saved padding; identifies an authored Cataclysm mine
     udword mineAIState;                         //ai state of missile MINES
     vector formation_position;                  //vector that records the position the mine WANTS to be in while in formation
     sdword FORCE_DROPPED;                       //flag..true if force_dropped...used for variable selection
@@ -1600,7 +1600,7 @@ typedef struct                                  // Bullet object
     ubyte renderedLODs;     //what LODs have been rendered already
     uword attributes;               // settable attributes from mission editor
     sword attributesParam;          // parameter for attributes, set from mission editor
-    ubyte attributesPad[2];          // leftover, free space
+    uword cataWeaponTag;             // reused saved padding; preserves the weapon row in flight
     real32 cameraDistanceSquared;               // distance to camera (for sound, level of detail)
     vector cameraDistanceVector;                // vector to camera (camera eyeposition - obj->posinfo.position)
     real32 collOptimizeDist;                    // distance used for optimizing collision checking

@@ -223,6 +223,7 @@ extern Camera defaultCamera;
 
 extern MissileStaticInfo missileStaticInfos[NUM_RACES];
 extern MissileStaticInfo mineStaticInfos[2];
+MissileStaticInfo *universeCataclysmMineStatic(void);
 
 extern struct SphereStaticInfo *sphereStaticInfo;
 

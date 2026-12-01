@@ -146,6 +146,9 @@ void univAddToWorldList(Derelict *world);
 void univRemoveFromWorldList(Derelict *world);
 
 Missile *univAddMissile(ShipRace race);
+#define CATA_PLACED_MINE_TAG 0xCA6Du
+void univAddCataclysmMapMine(const vector *position, real32 yaw);
+void univAssignCataclysmMapMineOwner(Missile *mine);
 
 Derelict *univAddDerelict(DerelictType derelicttype,vector *pos);
 Derelict *univAddDerelictByStatInfo(DerelictType derelictType, DerelictStaticInfo *stat, vector *pos);

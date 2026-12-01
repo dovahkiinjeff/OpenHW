@@ -8,6 +8,7 @@
 =============================================================================*/
 
 #include "SoundEvent.h"
+#include "ModernUI.h"
 #if defined(HW_ENABLE_D3D12_BACKEND) || defined(HW_ENABLE_D3D12_DIAGNOSTICS)
 #include "ModernGraphics.h"
 #else
@@ -878,7 +879,7 @@ void soundEventRestart(void)
 	if (enableSFX || enableSpeech)
 	{
 		soundreinit();
-		soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+		soundEventPlayFrontendMusic();
 	}
 
 //        sounddeactivate(FALSE);
@@ -988,6 +989,52 @@ void soundEventReloadVolumes(void)
 
 
 #if 1
+#if SOUND
+static void SEupdateCataclysmHyperspace(Ship *ship, ShipClass shipclass, real32 distance, sdword *voices)
+{
+    // Retail 0051cd10 uses ShipEvents rows 1 and 20 during the two slice phases.
+    enum { CATA_HYPERSPACE_ENTER = Ship_Flag | 1, CATA_HYPERSPACE_EXIT = Ship_Flag | 20,
+           CATA_HYPERSPACE_MAX_VOICES = 3 };
+    sdword *handle = &ship->soundevent.hyperspaceHandle;
+    sdword phase = ship->shipSinglePlayerGameInfo ?
+        ship->shipSinglePlayerGameInfo->hsState : HS_INACTIVE;
+    real32 eq[SOUND_EQ_SIZE];
+    sword volume, pan;
+
+    if ((phase != HS_SLICING_INTO && phase != HS_SLICING_OUTOF) ||
+        ship->playerowner != universe.curPlayerPtr ||
+        bitTest(ship->specialFlags2, SPECIAL_2_CataScriptControlled) ||
+        *voices >= CATA_HYPERSPACE_MAX_VOICES ||
+        !SEinrange(shipclass, distance))
+    {
+        SEstopsoundhandle(handle, SOUND_FADE_STOPNOW);
+        return;
+    }
+
+    volume = SEequalize(shipclass, distance, eq);
+    if (volume <= 0)
+    {
+        SEstopsoundhandle(handle, SOUND_FADE_STOPNOW);
+        return;
+    }
+    pan = getPanAngle(ship->posinfo.position, ship->staticinfo->staticheader.staticCollInfo.approxcollspheresize,
+                      distance);
+    if (*handle == SOUND_NOTINITED || soundover(*handle))
+    {
+        sdword event = phase == HS_SLICING_INTO ? CATA_HYPERSPACE_ENTER : CATA_HYPERSPACE_EXIT;
+        *handle = splayEPRVL(ShipBank, SEpatch(ShipEventsLUT, 0, event),
+                           eq, pan, SOUND_PRIORITY_MAX, volume, TRUE);
+    }
+    else
+    {
+        soundvolume(*handle, volume);
+        soundpan(*handle, pan);
+        soundequalize(*handle, eq);
+    }
+    if (*handle > SOUND_NOTINITED)
+        ++*voices;
+}
+#endif
 /*-----------------------------------------------------------------------------
     Name        :
     Description :
@@ -1024,6 +1071,8 @@ static void soundEventAudioUpdate(void)
 	ShipSinglePlayerGameInfo *shipSinglePlayerGameInfo;
 	bool32 damageOn = FALSE;
 	bool32 noAmbient = FALSE;
+    bool32 cataclysmAudio = seCataBanksActive;
+    sdword cataclysmHyperspaceVoices = 0;
 
     if (!soundeventinited || soundpaused)
     {
@@ -1158,6 +1207,9 @@ static void soundEventAudioUpdate(void)
 		}
 
         // have we reached the maximum number of sounds for these types of ships?
+        if (cataclysmAudio)
+            SEupdateCataclysmHyperspace(ship, shipclass, dist, &cataclysmHyperspaceVoices);
+
 		if (((numships >= SFX_MAX_STRIKEENGINES) && ((shipclass == CLASS_Fighter) || (shipclass == CLASS_Corvette))) ||
             ((numcapships >= SFX_MAX_CAPENGINES) && ((shipclass != CLASS_Fighter) || (shipclass != CLASS_Corvette))))
         {
@@ -1169,7 +1221,8 @@ static void soundEventAudioUpdate(void)
 				SEstopsoundhandle(&(ship->soundevent.damageHandle), SOUND_FADE_STOPNOW);
 				SEstopsoundhandle(&(ship->soundevent.randomHandle), SOUND_FADE_STOPNOW);
 				SEstopsoundhandle(&(ship->soundevent.gunHandle), SOUND_FADE_STOPNOW);
-				SEstopsoundhandle(&(ship->soundevent.hyperspaceHandle), SOUND_FADE_STOPNOW);
+				if (!cataclysmAudio)
+					SEstopsoundhandle(&(ship->soundevent.hyperspaceHandle), SOUND_FADE_STOPNOW);
 				goto playloopingguns;	// this is only the gun firing sounds
             }
         }
@@ -1374,7 +1427,8 @@ othersounds:
 			SEstopsoundhandle(&(ship->soundevent.ambientHandle), SOUND_FADE_STOPNOW);
 			SEstopsoundhandle(&(ship->soundevent.damageHandle), SOUND_FADE_STOPNOW);
 			SEstopsoundhandle(&(ship->soundevent.randomHandle), SOUND_FADE_STOPNOW);
-			SEstopsoundhandle(&(ship->soundevent.hyperspaceHandle), SOUND_FADE_STOPNOW);
+			if (!cataclysmAudio)
+				SEstopsoundhandle(&(ship->soundevent.hyperspaceHandle), SOUND_FADE_STOPNOW);
 			goto playgimbles;
 		}
 		vol = SEequalize(shipclass + AMBIENT_OFFSET, dist, tempEQ);
@@ -1654,7 +1708,7 @@ othersounds:
 
 		// HYPERSPACING
 		shipSinglePlayerGameInfo = ship->shipSinglePlayerGameInfo;
-		if (!singlePlayerGame || (singlePlayerGame && (ship->playerowner != universe.curPlayerPtr)))
+		if (!cataclysmAudio && (!singlePlayerGame || ship->playerowner != universe.curPlayerPtr))
 		{
 			if (shipSinglePlayerGameInfo->hsState == HS_SLICING_INTO)
 			{
@@ -2821,6 +2875,15 @@ void soundEventPlayMusic(sdword tracknum)
     return;
 }
 
+void soundEventPlayFrontendMusic(void)
+{
+#ifndef _MACOSX_FIX_SOUND
+    if (!gameIsRunning && modernUICataclysmMenuSelected())
+        musicEventPlayCataclysmFrontend();
+    else
+        soundEventPlayMusic(SOUND_FRONTEND_TRACK);
+#endif
+}
 
 void soundEventStopMusic(real32 fadetime)
 {

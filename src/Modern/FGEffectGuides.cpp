@@ -22,7 +22,8 @@ namespace
 {
 using Microsoft::WRL::ComPtr;
 constexpr unsigned int slotCount = 3;
-constexpr unsigned int descriptorsPerSlot = 6;
+constexpr unsigned int inputsPerSlot = 5;
+constexpr unsigned int descriptorsPerSlot = inputsPerSlot + 2;
 constexpr D3D12_RESOURCE_STATES motionRead =
     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
@@ -31,6 +32,7 @@ Texture2D<float> OpaqueDepth : register(t0);
 Texture2D<float2> OpaqueMotion : register(t1);
 Texture2D<float> NativeEffectDepth : register(t2);
 Texture2D<float2> CloudDistanceOpacity : register(t3);
+Texture2D<float4> NativeGlowMotion : register(t4);
 RWTexture2D<float> EffectDepth : register(u0);
 RWTexture2D<float2> EffectMotion : register(u1);
 cbuffer GuideConstants : register(b0)
@@ -45,7 +47,7 @@ cbuffer GuideConstants : register(b0)
     float4 PreviousForward;
     uint4 Dimensions; // render width/height, unused
     float4 Projection; // current tanHalf/aspect, previous tanHalf/aspect
-    uint4 Flags; // native present, cloud present, camera history valid, unused
+    uint4 Flags; // native present, cloud present, camera history valid, glow motion present
 };
 static const float NearPlane = 0.05;
 static const float FarPlane = 500000.0;
@@ -75,6 +77,7 @@ void MergeEffectGuides(uint3 tid : SV_DispatchThreadID)
     bool selected = false;
     bool selectedNative = false;
     bool selectedCore = false;
+    float3 glow = 0.0;
     if (Flags.x != 0)
     {
         uint width, height;
@@ -93,6 +96,8 @@ void MergeEffectGuides(uint3 tid : SV_DispatchThreadID)
             selectedZ = z;
             selected = selectedNative = true;
             selectedCore = core;
+            if (!core && Flags.w != 0)
+                glow = NativeGlowMotion.Load(int3(samplePixel, 0)).xyz;
         }
     }
     // Cloud anchors describe camera motion only. Even a dense foreground
@@ -133,6 +138,11 @@ void MergeEffectGuides(uint3 tid : SV_DispatchThreadID)
             if (!all(isfinite(motion))) motion = 0.0;
         }
     }
+    // Engine glows travel with their nozzle. Their already projected motion
+    // includes both ship and camera movement. Ribbons retain camera reprojection.
+    if (Flags.z != 0 && glow.z > 0.0 && all(isfinite(glow)))
+        motion = (glow.xy / glow.z) * float2(Dimensions.xy);
+
     // Native ribbon/glow motion needs a finite depth anchor: with sky depth,
     // AMD's interpolation rejects this otherwise correct finite motion and
     // duplicates/breaks thin trails. Clouds remain non-solid sky guides.
@@ -221,7 +231,7 @@ bool initialize(ID3D12Device *device)
     if (state.device) return identity.Get() == state.identity.Get() && !state.failed;
     state.device = device; state.identity = identity;
     D3D12_DESCRIPTOR_RANGE ranges[2] = {};
-    ranges[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 0, 0, 0};
+    ranges[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, inputsPerSlot, 0, 0, 0};
     ranges[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0, 0};
     D3D12_ROOT_PARAMETER parameters[3] = {};
     parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -313,7 +323,7 @@ bool allocate(Slot &slot, unsigned int width, unsigned int height)
 bool fgEffectGuidesPrepare(ID3D12GraphicsCommandList *commands, ID3D12Device *device,
     unsigned int flightSlot, ID3D12Resource *opaqueDepth, ID3D12Resource *opaquePixelMotion,
     ID3D12Resource *nativeFxLinearDepth, ID3D12Resource *cloudDistanceOpacity,
-    const FGEffectGuideCamera &camera, bool reset)
+    const FGEffectGuideCamera &camera, bool reset, ID3D12Resource *nativeGlowMotion)
 {
     state.currentSlot = slotCount;
     unsigned int width = 0, height = 0, motionWidth = 0, motionHeight = 0;
@@ -325,15 +335,21 @@ bool fgEffectGuidesPrepare(ID3D12GraphicsCommandList *commands, ID3D12Device *de
         (nativeFxLinearDepth && !texture(nativeFxLinearDepth, DXGI_FORMAT_R32_FLOAT, nativeWidth, nativeHeight)) ||
         (cloudDistanceOpacity && !texture(cloudDistanceOpacity, DXGI_FORMAT_R32G32_FLOAT, cloudWidth, cloudHeight)))
     { state.history = false; return false; }
+    unsigned int glowWidth = 0, glowHeight = 0;
+    if (nativeGlowMotion &&
+        (!texture(nativeGlowMotion, DXGI_FORMAT_R16G16B16A16_FLOAT, glowWidth, glowHeight) ||
+         glowWidth != nativeWidth || glowHeight != nativeHeight))
+        nativeGlowMotion = nullptr;
     if (!initialize(device) || !allocate(state.slots[flightSlot], width, height))
     { state.history = false; return false; }
 
     auto cpu = state.heap->GetCPUDescriptorHandleForHeapStart();
     cpu.ptr += static_cast<SIZE_T>(flightSlot) * descriptorsPerSlot * state.descriptorSize;
     const DXGI_FORMAT formats[] = {DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
-        DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32_FLOAT};
-    ID3D12Resource *inputs[] = {opaqueDepth, opaquePixelMotion, nativeFxLinearDepth, cloudDistanceOpacity};
-    for (unsigned int index = 0; index < 4; ++index)
+        DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT};
+    ID3D12Resource *inputs[] = {opaqueDepth, opaquePixelMotion, nativeFxLinearDepth,
+        cloudDistanceOpacity, nativeGlowMotion};
+    for (unsigned int index = 0; index < inputsPerSlot; ++index)
     {
         D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
         srv.Format = formats[index]; srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
@@ -366,6 +382,7 @@ bool fgEffectGuidesPrepare(ID3D12GraphicsCommandList *commands, ID3D12Device *de
     constants.flags[0] = nativeFxLinearDepth != nullptr;
     constants.flags[1] = cloudDistanceOpacity != nullptr;
     constants.flags[2] = history;
+    constants.flags[3] = nativeGlowMotion != nullptr;
 
     D3D12_RESOURCE_BARRIER barriers[2] = {};
     barriers[0].Type = barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -381,7 +398,7 @@ bool fgEffectGuidesPrepare(ID3D12GraphicsCommandList *commands, ID3D12Device *de
     auto gpu = state.heap->GetGPUDescriptorHandleForHeapStart();
     gpu.ptr += static_cast<UINT64>(flightSlot) * descriptorsPerSlot * state.descriptorSize;
     commands->SetComputeRootDescriptorTable(0, gpu);
-    gpu.ptr += 4ull * state.descriptorSize;
+    gpu.ptr += static_cast<UINT64>(inputsPerSlot) * state.descriptorSize;
     commands->SetComputeRootDescriptorTable(1, gpu);
     commands->SetComputeRoot32BitConstants(2, sizeof(Constants) / sizeof(unsigned int), &constants, 0);
     commands->Dispatch((width + 7) / 8, (height + 7) / 8, 1);

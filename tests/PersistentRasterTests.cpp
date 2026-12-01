@@ -375,11 +375,12 @@ static void testShipIndirectStream(ID3D12Device *device, ID3D12CommandQueue *que
           "GPU culled or reduced a hull intersecting a clip plane");
     std::cout << "PASS: GPU culls all-offscreen batches, retains clip-plane intersections, and emits ordered full/reduced LOD draw runs.\n";
 }
-struct EffectGuideResult { std::vector<unsigned char> color, snapshot; std::vector<float> depth; };
+struct EffectGuideResult { std::vector<unsigned char> color, snapshot, glow; std::vector<float> depth; };
 static EffectGuideResult drawEffectGuides(ID3D12Device *device, ID3D12CommandQueue *queue,
                                          bool guides, unsigned size=64, bool cores=false, float background=.1f,
-                                         bool bindingStress=false, unsigned inheritedDepth=0) {
-    hwlegacyd3d12::setFrameGenerationGuidesEnabled(guides);
+                                         bool bindingStress=false, unsigned inheritedDepth=0,
+                                         unsigned glowFrame=0) {
+    hwlegacyd3d12::setFrameGenerationGuidesEnabled(guides, glowFrame != 0);
     hwlegacyd3d12::beginFrame(0);hwglBeginFrame(size,size,0);
     check(!hwlegacyd3d12::frameGenerationEffectDepthResource(),"stale FX guide before current replay");
     auto perspective=[](){hwglMatrixMode(GL_PROJECTION);hwglLoadIdentity();hwglFrustum(-1,1,-1,1,1,1000);hwglMatrixMode(GL_MODELVIEW);hwglLoadIdentity();};
@@ -419,7 +420,14 @@ static EffectGuideResult drawEffectGuides(ID3D12Device *device, ID3D12CommandQue
         // use the covering-core tag and source-over blend.
         hwglEngineTrail(FALSE);trailDepthState(false);hwglBlendFunc(GL_SRC_ALPHA,GL_ONE);
         hwglNormal3f(0,0,1);hwglEngineGlow(.7f,.3f,.1f,160.f/255.f,1);
+        if (glowFrame)
+        {
+            hwglTranslatef(glowFrame == 1 ? 0.0f : 1.0f, 0, -4);
+            hwglTrackEngineGlow(1, 0);
+            hwglLoadIdentity(); // Keep the fixture's color geometry fixed.
+        }
         rect(.875f,.75f,4,1); // Real production capital glow fragment shader.
+        hwglTrackEngineGlow(0, 0);
         hwglEngineGlow(0,0,0,0,0);
         trailDepthState(true);hwglEngineTrail(TRUE);hwglBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         // Missiles use the native line PSO, rather than the ship-ribbon triangle
@@ -493,10 +501,18 @@ static EffectGuideResult drawEffectGuides(ID3D12Device *device, ID3D12CommandQue
         dst.pResource=output.buffer.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=output.layout;
         list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);return output;
     };
-    auto color=copy(target.Get(),8);Readback depth,snapshotPixels;
+    auto *glow = hwlegacyd3d12::frameGenerationGlowMotionResource();
+    check(bool(glow) == (glowFrame == 2), "nozzle history must be continuous");
+    auto color=copy(target.Get(),8);Readback depth,snapshotPixels,glowPixels;
+    if (glow)
+    {
+        resourceBarrier(list.Get(), glow, effectGuideReadState, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        glowPixels = copy(glow, 8);
+        resourceBarrier(list.Get(), glow, D3D12_RESOURCE_STATE_COPY_SOURCE, effectGuideReadState);
+    }
     if(snapshot)snapshotPixels=copy(snapshot.Get(),8);
-    if(effect){resourceBarrier(list.Get(),effect,r.effectDepthState,D3D12_RESOURCE_STATE_COPY_SOURCE);
-        depth=copy(effect,4);resourceBarrier(list.Get(),effect,D3D12_RESOURCE_STATE_COPY_SOURCE,r.effectDepthState);}
+    if(effect){resourceBarrier(list.Get(),effect,effectGuideReadState,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        depth=copy(effect,4);resourceBarrier(list.Get(),effect,D3D12_RESOURCE_STATE_COPY_SOURCE,effectGuideReadState);}
     hr(list->Close(),"FX close");ID3D12CommandList *lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);
     ComPtr<ID3D12Fence> fence;hr(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"FX fence");
     HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);hr(queue->Signal(fence.Get(),1),"FX signal");hr(fence->SetEventOnCompletion(1,event),"FX event");
@@ -507,6 +523,7 @@ static EffectGuideResult drawEffectGuides(ID3D12Device *device, ID3D12CommandQue
         input.buffer->Unmap(0,nullptr);return bytes;};
     EffectGuideResult result;result.color=unpack(color);
     if(snapshot)result.snapshot=unpack(snapshotPixels);
+    if(glow)result.glow=unpack(glowPixels);
     if(effect){const auto bytes=unpack(depth);result.depth.resize(size*size);std::memcpy(result.depth.data(),bytes.data(),bytes.size());}
     hwglEndFrame();return result;
 }
@@ -595,6 +612,17 @@ static void checkEffectGuides(ID3D12Device *device,ID3D12CommandQueue *queue) {
         "missile line tail incorrectly marked as covering foreground");
     std::cout<<"PASS: native missile line core color/guide, transparent tail and foreground occlusion.\n";
     std::cout<<"PASS: engine core background-color independence, tail fade, foreground occlusion, nearest core encoding, original additive glow and scoped tag.\n";
+    drawEffectGuides(device, queue, true, 64, true, .1f, false, 0, 1);
+    const auto moving = drawEffectGuides(device, queue, true, 64, true, .1f, false, 0, 2);
+    check(moving.color == coreA.color && moving.depth == coreA.depth,
+        "engine-motion target changed original glow color/depth");
+    auto glowChannel = [&](float u, float v, unsigned channel) {
+        uint16_t bits = 0;
+        std::memcpy(&bits, moving.glow.data() + index(u,v)*8 + channel*2, 2);
+        return bits;
+    };
+    check((glowChannel(.875f,.75f,0) & 0x8000u) && glowChannel(.875f,.75f,2) != 0 &&
+        glowChannel(.125f,.75f,2) == 0, "native motion was missing or leaked to a trail tail");
     const auto resized=drawEffectGuides(device,queue,true,32);check(resized.depth.size()==32*32,"FX resize failed");
     drawEffectGuides(device,queue,false);check(!r.effectDepth&&!hwlegacyd3d12::frameGenerationEffectDepthResource(),"FX disable did not retire optional storage");
     for(unsigned slot=0;slot<kFrameSlots;++slot)hwlegacyd3d12::releaseFrameResources(slot);

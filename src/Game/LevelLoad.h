@@ -12,6 +12,7 @@
 
 void levelPreInit(char *directory,char *pickedMission);
 void levelInit(char *directory,char *pickedMission);
+void levelRestoreCataclysmMission3Mines(void);
 
 void levelStartNext(char *directory,char *pickedMission);        // for single player game only
 

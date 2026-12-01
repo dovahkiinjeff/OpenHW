@@ -21,6 +21,7 @@
 #include "glinc.h"
 #include "Globals.h"
 #include "Gun.h"
+#include "CataclysmShips.h"
 #include "ShipPilot.h"
 #include "RemasteredWeaponFX.h"
 #include "RemasteredPresentation.h"
@@ -1049,6 +1050,8 @@ void gunShoot(Ship *ship, Gun *gun, SpaceObjRotImpTarg *target)
     gun->lasttimefired = universe.totaltimeelapsed;
 
     bullet = memAlloc(sizeof(Bullet),"Bu(Bullet)",Pyrophoric);
+    bullet->cataWeaponTag = gunstatic->cataDefinition ?
+        (uword)(CATA_BULLET_WEAPON_TAG + gunstatic->cataWeaponClass) : 0;
 
     bullet->objtype = OBJ_BulletType;
     bullet->flags = 0;

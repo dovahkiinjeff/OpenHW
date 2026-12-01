@@ -195,20 +195,49 @@ smemsize  speechfilehandle;
 static filehandle cataVoiceFile=-1;
 static filehandle cataMusicFile=-1;
 static sdword cataMusicTrack=-1;
+static bool32 cataMusicIsFrontend=FALSE;
+static bool32 cataFrontendMusicPcm=FALSE;
 static bool32 cataAudioActive(void);
 extern bool32 soundpaused;
 extern real32 volSpeech;
 static real32 cataSpeechUntil;
 static bool32 cataSpeechPlaying;
-static void cataVoiceOpen(unsigned checksum)
+static bool32 cataVoiceOpen(unsigned checksum)
 {
-    char path[1024];udword header[2];
-    if(cataVoiceFile>=0)return;
-    if(!hwCataAudioPath("SectSpeech.vce",path,sizeof(path)))cataScriptFault("Owned SectSpeech.vce is missing");
-    cataVoiceFile=fileOpen(path,FF_IgnorePrepend|FF_ReturnNULLOnFail);
-    if(cataVoiceFile<=0)cataScriptFault("Could not open the owned voice bank");
-    if(fileBlockRead(cataVoiceFile,header,sizeof(header))!=sizeof(header)||header[1]!=checksum)
-        cataScriptFault("Owned Cataclysm voice bank and lookup tables do not match");
+    char path[1024];
+    udword header[2];
+    filehandle voice;
+    if (cataVoiceFile >= 0) return TRUE;
+    if (!hwCataAudioPath("SectSpeech.vce", path, sizeof(path))) return FALSE;
+    voice = fileOpen(path, FF_IgnorePrepend | FF_ReturnNULLOnFail);
+    if (voice <= 0) return FALSE;
+    if (fileBlockRead(voice, header, sizeof(header)) != sizeof(header) ||
+        memcmp(header, "VCE0", 4) || header[1] != checksum)
+    {
+        fileClose(voice);
+        return FALSE;
+    }
+    cataVoiceFile = voice;
+    return TRUE;
+}
+
+void soundEventPlayCataclysmBeastEmblem(void)
+{
+    /* The original SectSpeech VCE subtitles this single patch "We live." */
+    enum { CATA_BEAST_WE_LIVE = 283 };
+    CataSpeechPhrase phrase;
+    char error[256];
+    sdword stream = streamhandle[1];
+    if (!enableSpeech || soundpaused || soundstreamnumqueued(stream) > 0 ||
+        !soundstreamover(stream))
+        return;
+    if ((!hwCataDataReady() && !hwCataDataOpenConfigured(error, sizeof(error))) ||
+        !hwCataSpeechPhrase(CATA_BEAST_WE_LIVE, 0, &phrase, error, sizeof(error)) ||
+        phrase.count != 1 || !cataVoiceOpen(phrase.checksum))
+        return;
+    soundstreamqueuePatch(stream, cataVoiceFile, phrase.offsets[0], SOUND_FLAGS_QUEUESTREAM,
+        (sword)(SOUND_VOL_MAX * volSpeech), SOUND_PAN_CENTER, SOUND_MONO, (sword)phrase.bitrate,
+        NULL, NULL, NULL, NULL, 0, 0.0f, 0.0f, -1, -1, FALSE);
 }
 void soundEventCataclysmSpeechSkip(void)
 {
@@ -228,7 +257,11 @@ void soundEventCataclysmSpeech(sdword event,sdword variable)
     subMessageEnded=0;
     cataSpeechUntil=universe.totaltimeelapsed+(real32)phrase.durationMilliseconds*0.001f;
     if(!enableSpeech || soundpaused)return;
-    cataVoiceOpen(phrase.checksum);
+    if (!cataVoiceOpen(phrase.checksum))
+    {
+        cataScriptFault("Owned Cataclysm voice bank is missing or does not match its lookup table");
+        return;
+    }
     mapped=(event&0xff800000u)|((event&0x007ff800u)>>1)|(event&0x3ff);
     for(i=0;i<phrase.count;i++){
         if(soundstreamqueuePatch(streamhandle[1],cataVoiceFile,phrase.offsets[i],SOUND_FLAGS_QUEUESTREAM,
@@ -684,6 +717,7 @@ void speechEventClose(void)
     if(cataVoiceFile>=0){fileClose(cataVoiceFile);cataVoiceFile=-1;}
     if(cataMusicFile>=0){fileClose(cataMusicFile);cataMusicFile=-1;}
     cataMusicTrack=-1;
+    cataMusicIsFrontend=FALSE;
     memFree(pmusicbuffer0);
     memFree(pmusicbuffer1);
     memFree(musicheader);
@@ -2626,15 +2660,29 @@ sdword musictranslatetracknum(sdword tracknum)
 
 
 static bool32 cataAudioActive(void){return singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission());}
+/* Track 0x11 is the front-end cue selected by the original Cataclysm
+   executable on returning to Main_game_screen. */
+enum { CATA_FRONTEND_MUSIC = 0x11 };
+
 static MUSICSTREAM *cataMusicDefinition(sdword track,udword *checksum)
 {
     int size;MUSICHEADER *header=(MUSICHEADER *)hwCataDataView("soundfx/music4cat.wxh",&size);
     if(!header || size<12 || memcmp(header,"WXH1",4) || header->numstreams<1 || header->numstreams>1024 ||
        (size_t)size<12+(size_t)header->numstreams*sizeof(MUSICSTREAM) || track<0 || track>=header->numstreams)
-        cataScriptFault("Owned Cataclysm music lookup table is missing or incompatible");
+        return NULL;
     if(checksum)*checksum=header->checksum;
     return &header->mstreams[track];
 }
+
+static sdword cataMusicFailure(bool32 frontend, const char *reason)
+{
+    if (frontend)
+        HW_DIAG_FPRINTF(stderr, "[Cataclysm] Menu music unavailable: %s\n", reason);
+    else
+        cataScriptFault(reason);
+    return SOUND_ERR;
+}
+
 static sdword cataMusicStop(sdword track,real32 fade)
 {
     sdword i;
@@ -2643,27 +2691,63 @@ static sdword cataMusicStop(sdword track,real32 fade)
         if(enableSpeech)soundstreamvolume(musicinfo[i].handle,-1,fade);
         musicinfo[i].status=SOUND_FREE;musicinfo[i].tracknum=musicinfo[i].nexttrack=SOUND_NOTINITED;
     }
-    cataMusicTrack=-1;return SOUND_OK;
+    cataMusicTrack=-1;
+    cataMusicIsFrontend=FALSE;
+    cataFrontendMusicPcm=FALSE;
+    return SOUND_OK;
 }
-static sdword cataMusicPlay(sdword track)
+static sdword cataMusicPlay(sdword track, bool32 frontend)
 {
     MUSICSTREAM *definition;udword checksum,header[2];char path[1024];sword volume;
     if(track==1102)track=ranRandom(RANDOM_SOUND_BOTH_THREADS)%17;
     if(track<0 || !enableSpeech)return SOUND_ERR;
-    definition=cataMusicDefinition(track,&checksum);
-    if(cataMusicTrack==track && !soundstreamover(musicinfo[NISSTREAM].handle))return SOUND_OK;
+    if(cataMusicTrack==track && cataMusicIsFrontend==frontend &&
+       (!soundstreamover(musicinfo[NISSTREAM].handle) ||
+        soundstreamnumqueued(musicinfo[NISSTREAM].handle)>0))return SOUND_OK;
     cataMusicStop(-1,0.0f);
+    rmPcmStreamRelease(musicinfo[NISSTREAM].handle);
+    definition=cataMusicDefinition(track,&checksum);
+    if(!definition)
+        return cataMusicFailure(frontend,"Owned Cataclysm music lookup table is missing or incompatible");
     if(cataMusicFile<0){
-        if(!hwCataAudioPath("Music4Cat.wxd",path,sizeof(path)))cataScriptFault("Owned Music4Cat.wxd is missing");
+        if(!hwCataAudioPath("Music4Cat.wxd",path,sizeof(path)))
+            return cataMusicFailure(frontend,"Owned Music4Cat.wxd is missing");
         cataMusicFile=fileOpen(path,FF_IgnorePrepend|FF_ReturnNULLOnFail);
-        if(cataMusicFile<=0 || fileBlockRead(cataMusicFile,header,sizeof(header))!=sizeof(header) || header[1]!=checksum)
-            cataScriptFault("Owned Cataclysm music bank and lookup table do not match");
+        if(cataMusicFile<=0 || fileBlockRead(cataMusicFile,header,sizeof(header))!=sizeof(header) ||
+           memcmp(header,"WXD1",4) || header[1]!=checksum){
+            if(cataMusicFile>0)fileClose(cataMusicFile);
+            cataMusicFile=-1;
+            return cataMusicFailure(frontend,"Owned Cataclysm music bank and lookup table do not match");
+        }
     }
     volume=(sword)(definition->volume*(track==41?volNIS:volMusic));
     if(soundstreamqueue(musicinfo[NISSTREAM].handle,cataMusicFile,definition->offset,
         definition->flags|SOUND_FLAGS_QUEUESTREAM,volume,SOUND_PAN_CENTER,definition->numchannels,
-        definition->bitrate,NULL,NULL,NULL,-1)<0)cataScriptFault("Could not queue owned Cataclysm music");
-    cataMusicTrack=track;return SOUND_OK;
+        definition->bitrate,NULL,NULL,NULL,-1)<0)
+        return cataMusicFailure(frontend,"Could not queue owned Cataclysm music");
+    cataMusicTrack=track;
+    cataMusicIsFrontend=frontend;
+    return SOUND_OK;
+}
+
+sdword musicEventPlayCataclysmFrontend(void)
+{
+    char error[256];
+    sdword handle = musicinfo[NISSTREAM].handle;
+    if (!enableSpeech) return SOUND_ERR;
+    if (cataFrontendMusicPcm && rmPcmStreamQuery(handle, 0) == 0) return SOUND_OK;
+    cataMusicStop(-1, 0.0f);
+    if (rmPcmStreamPlayLoop(handle, "UI\\cata_menu_theme.wav", volMusic, HW_AUDIO_MUSIC))
+    {
+        cataMusicTrack = CATA_FRONTEND_MUSIC;
+        cataMusicIsFrontend = cataFrontendMusicPcm = TRUE;
+        return SOUND_OK;
+    }
+    if(!hwCataDataReady() && !hwCataDataOpenConfigured(error,sizeof(error))){
+        cataMusicStop(-1,0.0f);
+        return cataMusicFailure(TRUE,error);
+    }
+    return cataMusicPlay(CATA_FRONTEND_MUSIC,TRUE);
 }
 void MEstarttrack(MUSICINFO *pinfo, MUSICSTREAM *pstream)
 {
@@ -2712,7 +2796,7 @@ sdword musicEventPlay(sdword tracknum)
 {
     MUSICINFO *pinfo;
     MUSICSTREAM *pmstream;
-    if(cataAudioActive())return cataMusicPlay(tracknum);
+    if(cataAudioActive())return cataMusicPlay(tracknum,FALSE);
     if(cataMusicTrack>=0)cataMusicStop(-1,0.0f);
     if(tracknum<0 || musictranslatetracknum(tracknum)<0 || musictranslatetracknum(tracknum)>=musicheader->numstreams)return SOUND_ERR;
     pmstream = &musicheader->mstreams[musictranslatetracknum(tracknum)];
@@ -2800,6 +2884,8 @@ sdword musicEventPlay(sdword tracknum)
 ----------------------------------------------------------------------------*/
 sdword musicEventStop(sdword tracknum, real32 fadetime)
 {
+    if(cataMusicIsFrontend && (tracknum == SOUND_DEFAULT || tracknum == SOUND_FRONTEND_TRACK))
+        return cataMusicStop(-1,fadetime);
     if(cataAudioActive())return cataMusicStop(tracknum,fadetime);
     if (enableSpeech)
     {
@@ -2864,12 +2950,24 @@ sdword musicEventUpdateVolume(void)
     sword volume;
     MUSICINFO *pinfo;
     MUSICSTREAM *pmstream;
-    if(cataAudioActive()){
+    if (cataFrontendMusicPcm)
+    {
+        if (enableSpeech)
+            rmPcmStreamVolume(musicinfo[NISSTREAM].handle, (sword)(SOUND_VOL_MAX * volMusic), 0.0f);
+        return SOUND_OK;
+    }
+    if(cataMusicIsFrontend || cataAudioActive()){
         if(enableSpeech && cataMusicTrack>=0){
             MUSICSTREAM *definition=cataMusicDefinition(cataMusicTrack,NULL);
+            if(!definition){
+                bool32 frontend=cataMusicIsFrontend;
+                cataMusicStop(-1,0.0f);
+                return cataMusicFailure(frontend,"Owned Cataclysm music lookup table is missing or incompatible");
+            }
             if(!(definition->flags&SOUND_FLAGS_LOOPING) && !nisIsRunning &&
                soundstreamnumqueued(musicinfo[NISSTREAM].handle)==0 && soundstreamover(musicinfo[NISSTREAM].handle))
-                return cataMusicPlay(SongNumber);
+                return cataMusicPlay(cataMusicIsFrontend ? CATA_FRONTEND_MUSIC : SongNumber,
+                                     cataMusicIsFrontend);
             soundstreamvolume(musicinfo[NISSTREAM].handle,
                 (sword)(definition->volume*(cataMusicTrack==41?volNIS:volMusic)),0.0f);
         }

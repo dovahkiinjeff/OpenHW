@@ -178,6 +178,7 @@ void speechEventClose(void);
 sdword speechEventCleanup(void);
 
 sdword musicEventPlay(sdword tracknum);
+sdword musicEventPlayCataclysmFrontend(void);
 sdword musicEventUpdateVolume(void);
 sdword musicEventStop(sdword tracknum, real32 fadetime);
 
