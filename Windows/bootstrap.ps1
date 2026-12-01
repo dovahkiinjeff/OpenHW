@@ -233,4 +233,33 @@ if (-not (Test-Path (Join-Path $XessRoot 'bin\libxess.dll'))) {
 
 Write-Host "AMD FidelityFX=$FidelityRoot"
 Write-Host "Intel XeSS=$XessRoot"
+
+$AgilityVersion = '1.619.6'
+$AgilityRoot = Join-Path $DependencyRoot 'd3d12-agility'
+if (-not (Test-Path -LiteralPath (Join-Path $AgilityRoot 'D3D12Core.dll')) -or
+    -not (Test-Path -LiteralPath (Join-Path $AgilityRoot 'LICENSE.txt'))) {
+    $Package = "microsoft.direct3d.d3d12.$AgilityVersion.nupkg"
+    $Archive = Join-Path $DependencyRoot $Package
+    $Expected = '08F0489281401AA430FC37322D6C3FC98A8025175AACD714C10D562F4963F1E9'
+    if (-not (Test-Path -LiteralPath $Archive) -or
+        (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Expected) {
+        Invoke-WebRequest -UseBasicParsing -OutFile $Archive -Uri `
+            "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/$AgilityVersion/$Package"
+    }
+    if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Expected) {
+        throw 'The Direct3D 12 Agility package checksum did not match.'
+    }
+    New-Item -ItemType Directory -Force -Path $AgilityRoot | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $Zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        foreach ($Entry in @('build/native/bin/x64/D3D12Core.dll', 'LICENSE.txt')) {
+            $Target = Join-Path $AgilityRoot (Split-Path -Leaf $Entry)
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($Zip.GetEntry($Entry), $Target, $true)
+        }
+    } finally {
+        $Zip.Dispose()
+    }
+}
+Write-Host "Direct3D 12 Agility=$AgilityRoot"
 Write-Host 'Bootstrap complete. Run .\Windows\build.ps1 next.'

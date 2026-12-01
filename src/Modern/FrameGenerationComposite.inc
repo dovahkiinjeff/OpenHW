@@ -26,12 +26,7 @@ bool recordFrameGenerationComposite(UINT backBufferIndex,const PresenterConstant
         if(FAILED(D3D12SerializeRootSignature(&rootDesc,D3D_ROOT_SIGNATURE_VERSION_1,&serialized,&errors)) ||
             FAILED(presenter.device->CreateRootSignature(0,serialized->GetBufferPointer(),serialized->GetBufferSize(),
                 IID_PPV_ARGS(&presenter.frameGenerationCompositeRoot))))return false;
-        if(!compileShader("CompositeVS","vs_5_0",vs,"renderer.shader.fg-composite-vs","Frame generation display vertex shader",nullptr,
-                "FrameGenerationComposite.hlsl",hwmodern::frameGenerationCompositeShader) ||
-           !compileShader("CompositePS","ps_5_0",ps,"renderer.shader.fg-composite-ps","Frame generation display composite",nullptr,
-                "FrameGenerationComposite.hlsl",hwmodern::frameGenerationCompositeShader))return false;
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline={};pipeline.pRootSignature=presenter.frameGenerationCompositeRoot.Get();
-        pipeline.VS={vs->GetBufferPointer(),vs->GetBufferSize()};pipeline.PS={ps->GetBufferPointer(),ps->GetBufferSize()};
         pipeline.SampleMask=UINT_MAX;pipeline.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID;
         pipeline.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;pipeline.RasterizerState.DepthClipEnable=TRUE;
         pipeline.BlendState.RenderTarget[0].RenderTargetWriteMask=D3D12_COLOR_WRITE_ENABLE_ALL;
@@ -42,8 +37,28 @@ bool recordFrameGenerationComposite(UINT backBufferIndex,const PresenterConstant
         pipeline.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_ALWAYS;
         pipeline.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         pipeline.NumRenderTargets=1;pipeline.RTVFormats[0]=presenterFormat;pipeline.SampleDesc.Count=1;
-        if(FAILED(presenter.device->CreateGraphicsPipelineState(&pipeline,
-            IID_PPV_ARGS(&presenter.frameGenerationCompositePipeline))))return false;
+        const HRESULT result = hwmodern::tryShaderModels(presenter.device.Get(), [&](hwmodern::ShaderModel model) {
+            if (model == hwmodern::ShaderModel::Compatibility)
+            {
+                if (!compileShader("CompositeVS", "vs_5_0", vs, "renderer.shader.fg-composite-vs",
+                        "Frame generation display vertex shader", nullptr,
+                        "FrameGenerationComposite.hlsl", hwmodern::frameGenerationCompositeShader) ||
+                    !compileShader("CompositePS", "ps_5_0", ps, "renderer.shader.fg-composite-ps",
+                        "Frame generation display composite", nullptr,
+                        "FrameGenerationComposite.hlsl", hwmodern::frameGenerationCompositeShader)) return E_FAIL;
+                pipeline.VS = hwmodern::shaderBytecode(vs.Get());
+                pipeline.PS = hwmodern::shaderBytecode(ps.Get());
+            }
+            else
+            {
+                pipeline.VS = hwmodern::shaders::CompositeVS.get(model);
+                pipeline.PS = hwmodern::shaders::CompositePS.get(model);
+                if (!pipeline.VS.pShaderBytecode) return E_FAIL;
+            }
+            return presenter.device->CreateGraphicsPipelineState(&pipeline,
+                IID_PPV_ARGS(presenter.frameGenerationCompositePipeline.ReleaseAndGetAddressOf()));
+        });
+        if (FAILED(result)) return false;
         presenter.frameGenerationCompositeFailed=false;
     }
     if(!frame.frameGenerationCompositeSrvs) {

@@ -9,7 +9,10 @@ void cataCampaignResearchStatics(Player *player)
         if(duration<=0)cataScriptFault("Owned Cataclysm research definition is missing");
         cataResearch.TechNeededToResearch[slot]=0;cataResearch.TimeToComplete[slot]=duration;
     }
-    /* Owned SPRSShipDepend sACV: fighter drive (starting tech) + Link. */
-    cataResearch.TechNeededToBuildShip[CataACV]=TechToBit(CATA_LINK_TECH);
+    /* Somtaaw single-player prerequisites from researchdepend.script. */
+    cataResearch.TechNeededToBuildShip[CataAcolyte] = TechToBit(CATA_FIGHTER_DRIVE_TECH);
+    cataResearch.TechNeededToBuildShip[CataMimic] = TechToBit(CATA_FIGHTER_DRIVE_TECH) | TechToBit(CATA_MIMIC_TECH);
+    cataResearch.TechNeededToBuildShip[CataACV] = TechToBit(CATA_FIGHTER_DRIVE_TECH) | TechToBit(CATA_LINK_TECH);
+    cataResearch.TechNeededToBuildShip[CataMCV] = cataResearch.TechNeededToBuildShip[CataMimic] | TechToBit(CATA_LINK_TECH);
     player->researchinfo.techstat=&cataResearch;
 }

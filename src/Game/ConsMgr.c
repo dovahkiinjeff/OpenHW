@@ -9,6 +9,7 @@
 // =============================================================================
 
 #include "ResourceUnits.h"
+#include "CataclysmShips.h"
 #include "ConsMgr.h"
 
 #include "CommandLayer.h"
@@ -565,6 +566,12 @@ static bool32 cmSomtaawFactory(const Ship *factory)
     return factory && !multiPlayerGame && (factory->shiptype==CataMothership || factory->shiptype==CataProcessor);
 }
 
+static bool32 cmScriptControlsFactory(const Ship *factory)
+{
+    return factory && singlePlayerGame &&
+        (factory->specialFlags2 & SPECIAL_2_CataScriptControlled);
+}
+
 shipsinprogress *curshipsInProgress;
 sdword NUMBER_SHIPS_AVAILABLE = 0;
 shipavailable *cmShipsAvailable;
@@ -1011,7 +1018,7 @@ static bool32 cmDockFactoryVisible(const Ship *ship)
 {
     if (ship == NULL || ship->playerowner == NULL ||
         ship->playerowner != universe.curPlayerPtr || ship->staticinfo == NULL ||
-        !ship->staticinfo->canBuildShips)
+        !ship->staticinfo->canBuildShips || cmScriptControlsFactory(ship))
     {
         return FALSE;
     }
@@ -1658,7 +1665,7 @@ void cmBuildTaskFunction(void)
                 continue;
             }
 
-            if (factoryship->playerowner == universe.curPlayerPtr)
+            if (factoryship->playerowner == universe.curPlayerPtr && !cmScriptControlsFactory(factoryship))
             {
                 for (index = 0, progress = &sinprogress->progress[0]; index < TOTAL_NUM_SHIPS; index++, progress++)
                 {                                                   //for all classes of ships
@@ -3764,7 +3771,7 @@ bool32 cmCanBuildShipType(Ship *factoryship,ShipType shiptype,bool32 checkResear
     ShipRace race;
     sdword index;
 
-    if (factoryship == NULL)
+    if (factoryship == NULL || cmScriptControlsFactory(factoryship))
     {
         return FALSE;
     }
@@ -4269,10 +4276,17 @@ void cmBuildJobsAdd(shipsinprogress *factory, ShipStaticInfo *info, sdword nJobs
     /* Do not let stale Build Manager state or a build hotkey bypass the
        Gameplay option.  Existing queued jobs continue elsewhere; this only
        rejects new foreign-factory submissions while the option is OFF. */
-    if (factory != NULL && cmCapturedForeignFactory(factory->ship) &&
-        !cmCaptureBuildAllFactoryEnabled(factory->ship))
+    if (factory == NULL || cmScriptControlsFactory(factory->ship) ||
+        (cmCapturedForeignFactory(factory->ship) && !cmCaptureBuildAllFactoryEnabled(factory->ship)))
     {
         return;
+    }
+    if (singlePlayerGame && info->shiptype == CataMothershipDockingBay)
+    {
+        if (factory->ship->shiptype != CataMothership ||
+            !cataShipCanCreate(info->shiptype, factory, NULL))
+            return;
+        nJobs = min(nJobs, 1);
     }
 
 #if CM_VERBOSE_LEVEL >= 1

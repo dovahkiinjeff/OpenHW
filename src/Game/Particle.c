@@ -849,7 +849,11 @@ udword partRenderBillSystem(udword n, particle* p, udword flags,
             rndTextureEnable(TRUE);
 
             trMakeCurrent(currentTex);
-            reg = trStructureGet(tex);
+            /* ETG can replace the texture after creating the sprite system.
+               Normalize its pixel UVs against the texture we actually bound. */
+            reg = trStructureGet(currentTex);
+            texWidth = reg->diskWidth;
+            texHeight = reg->diskHeight;
             if (bitTest(reg->flags, TRF_Alpha))
             {
                 glEnable(GL_BLEND);

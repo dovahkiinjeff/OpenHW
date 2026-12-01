@@ -26442,6 +26442,26 @@
       "approval": "Project owner explicitly allowed the upscaled Classic textures"
     },
     {
+      "path": "Content/missions/CataclysmMission02.rtxlight",
+      "category": "authored-text",
+      "sha256": "316fe71d96fcf0b839eae1f7d430fe8b22a17f08c56c99d01ddc17df79504d87"
+    },
+    {
+      "path": "Content/missions/CataclysmMission02.rtxmap",
+      "category": "authored-text",
+      "sha256": "7ffb75a6f6be711764d28fdee1a5794287c9e9840c7b8e55fbe8c1ad4c7cf047"
+    },
+    {
+      "path": "Content/missions/CataclysmMission03.rtxlight",
+      "category": "authored-text",
+      "sha256": "07fe3ee632d41a0597d9dbb2fab866ff7df1ff51ff151d589b764e10b1afec5a"
+    },
+    {
+      "path": "Content/missions/CataclysmMission03.rtxmap",
+      "category": "authored-text",
+      "sha256": "68cda3398406a6c8697cc8f7d555ed61c13ea3f60fef27bd96cc700418bfed6d"
+    },
+    {
       "path": "Content/missions/mission01.rtxlight",
       "category": "authored-text",
       "sha256": "daef418b9213cda395b5d0cf10d647794cfef5e59b46b452e48b925ed1106d51"
@@ -70165,6 +70185,57 @@
       "public_domain_claim": false
     },
     {
+      "path": "Content/ui/cata_beast_ship.png",
+      "category": "supplied-concept-art",
+      "sha256": "4c31ad281abd722526dd5dcec62439ee667ccc130ef6887b8cfe3dd19594ba30"
+    },
+    {
+      "path": "Content/ui/cata_beast_sphere.png",
+      "category": "supplied-concept-art",
+      "sha256": "f86b6f8f756e628fb153cd205c98702a711cb8abcba47ed71fb53a89da5640b9"
+    },
+    {
+      "path": "Content/ui/cata_kuun_lan.png",
+      "category": "supplied-concept-art",
+      "sha256": "f8e8fcd506ba38d1e9128f55fecd03ba87abcc3d374f35d2785d7f213eaae0a9"
+    },
+    {
+      "path": "Content/ui/cata_patrolcraft.png",
+      "category": "supplied-concept-art",
+      "sha256": "642a03caa288233e895ffe804c10cf2eab781a126ed969aa5d4527120db2e883"
+    },
+    {
+      "path": "Content/ui/cata_strikecraft.png",
+      "category": "supplied-concept-art",
+      "sha256": "aea86a35edbd0a01812fa2e049efa32850ba839104baea826170c916bc8807fe"
+    },
+    {
+      "path": "Content/ui/cata_title.png",
+      "category": "supplied-concept-art",
+      "sha256": "24eac9076fef58ca68d1ac92081a1b0b6d72fb5eaff0eb35405cc17527f3121b"
+    },
+    {
+      "path": "Content/ui/concept_battle_study.png",
+      "category": "supplied-concept-art",
+      "sha256": "ebfc411e6f3b17c0bffa0ff37f9721d45db5fec989598e2e5d0dcb6471306ad3",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_bentusi_lights.png",
+      "category": "supplied-concept-art",
+      "sha256": "80128e748b299d6ad1b9ad298467150f18c687dba5779291a4884671fb921d5f",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_bentusi_study.png",
+      "category": "supplied-concept-art",
+      "sha256": "91fc41bc2aad9258e93e217b8aae83862d01f64d384e0f05f25e52b83d9d6f7e",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
       "path": "Content/ui/concept_blue_corvette.png",
       "category": "supplied-concept-art",
       "sha256": "8147895b2410c6d3d837d7245ede6d491f5b74281aea76590a3227b9e32e9693",
@@ -70176,6 +70247,20 @@
       "category": "supplied-concept-art",
       "sha256": "624d4d3d5c974c6a49bc849f714b2e06de4216abe48c0e817c4f97b377672426",
       "approval": "Project owner approved supplied concept-art panels for this release",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_carrier_study.png",
+      "category": "supplied-concept-art",
+      "sha256": "d1c8112f1c0824bce595ddb10f5a5e602a358d4db9a40a053c1f9187f8264f00",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_chamber.png",
+      "category": "supplied-concept-art",
+      "sha256": "9f559ef21b2b114157b5490821bf89ed6f1609dd4fad87311d5c0182c3325cc5",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
       "public_domain_claim": false
     },
     {
@@ -70214,10 +70299,38 @@
       "public_domain_claim": false
     },
     {
+      "path": "Content/ui/concept_frigate_grey.png",
+      "category": "supplied-concept-art",
+      "sha256": "7be14d3e9d53158feb10ab36119c6334ab93b83017b3d42a87fe7d81a409c470",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_galactic_plan.png",
+      "category": "supplied-concept-art",
+      "sha256": "ad804a7ae57ab2d9fa77ab52c2fd891b8d027de56f5a579547070bfd3a2b5e1d",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_galactic_route.png",
+      "category": "supplied-concept-art",
+      "sha256": "3b8840b35c1b01c73723a3b95e6589b967c1d39ac52f8deb538ab56739ee4ab5",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
       "path": "Content/ui/concept_hangar.png",
       "category": "supplied-concept-art",
       "sha256": "f502012737a0dd165b961cee13f1e34be3854f98971d48c2655dcb5cd6176d77",
       "approval": "Project owner approved supplied concept-art panels for this release",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_hangar_sketch.png",
+      "category": "supplied-concept-art",
+      "sha256": "83ab3b4a3b0a8587293b41fcf658f8047761a0b7bd1382902d1002d2122ed264",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
       "public_domain_claim": false
     },
     {
@@ -70242,6 +70355,13 @@
       "public_domain_claim": false
     },
     {
+      "path": "Content/ui/concept_mothership_flight.png",
+      "category": "supplied-concept-art",
+      "sha256": "51a0f60297eb1b04c29c452d510dc5352c57335064f8bad6609210af2f2ce22c",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
       "path": "Content/ui/concept_nebula.png",
       "category": "supplied-concept-art",
       "sha256": "702c2c722ee9b727f03bc6256d9be39cc822ceee46b957ee8ceeb7cde6ddc273",
@@ -70249,10 +70369,45 @@
       "public_domain_claim": false
     },
     {
+      "path": "Content/ui/concept_new_dock.png",
+      "category": "supplied-concept-art",
+      "sha256": "dd7b1daa94fd1dec1c790c3d44fa38f1ab531cb9314e3e149ce79d3e3a4d7a06",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_repair_study.png",
+      "category": "supplied-concept-art",
+      "sha256": "e1392fe476195d8ab82acd95d2691b6bd71b5b0c61c07d6b09c940aa3d6f489e",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
       "path": "Content/ui/concept_science.png",
       "category": "supplied-concept-art",
       "sha256": "b73e9ce03843cf13bf9a291b46299ea29a0b38d47426dd0aed5bea44e4682631",
       "approval": "Project owner approved supplied concept-art panels for this release",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_strike_study.png",
+      "category": "supplied-concept-art",
+      "sha256": "5533ceecb498155b2fb229d8faafb6384898da27e1c035ccd071cad920aa6378",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_taiidan_blue.png",
+      "category": "supplied-concept-art",
+      "sha256": "5f233f6422d555bc615ed81dbeebb05f5e7bb83ea8298215c60ef1b3d3e7700e",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
+      "public_domain_claim": false
+    },
+    {
+      "path": "Content/ui/concept_taiidan_dark.png",
+      "category": "supplied-concept-art",
+      "sha256": "75ab55c231657b9d3eb1631a453d0871c7ff4d540e375d410c28fb18163ccf6e",
+      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
       "public_domain_claim": false
     },
     {
@@ -70289,151 +70444,6 @@
       "sha256": "5af76a7f27b7d8f7bba5bc6d3640fab357977d1f0baa32e25f5ba5203fd960d3",
       "approval": "Project owner approved supplied concept-art panels for this release",
       "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_bentusi_study.png",
-      "category": "supplied-concept-art",
-      "sha256": "91fc41bc2aad9258e93e217b8aae83862d01f64d384e0f05f25e52b83d9d6f7e",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_galactic_plan.png",
-      "category": "supplied-concept-art",
-      "sha256": "ad804a7ae57ab2d9fa77ab52c2fd891b8d027de56f5a579547070bfd3a2b5e1d",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_new_dock.png",
-      "category": "supplied-concept-art",
-      "sha256": "dd7b1daa94fd1dec1c790c3d44fa38f1ab531cb9314e3e149ce79d3e3a4d7a06",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_galactic_route.png",
-      "category": "supplied-concept-art",
-      "sha256": "3b8840b35c1b01c73723a3b95e6589b967c1d39ac52f8deb538ab56739ee4ab5",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_hangar_sketch.png",
-      "category": "supplied-concept-art",
-      "sha256": "83ab3b4a3b0a8587293b41fcf658f8047761a0b7bd1382902d1002d2122ed264",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_repair_study.png",
-      "category": "supplied-concept-art",
-      "sha256": "e1392fe476195d8ab82acd95d2691b6bd71b5b0c61c07d6b09c940aa3d6f489e",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_frigate_grey.png",
-      "category": "supplied-concept-art",
-      "sha256": "7be14d3e9d53158feb10ab36119c6334ab93b83017b3d42a87fe7d81a409c470",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_carrier_study.png",
-      "category": "supplied-concept-art",
-      "sha256": "d1c8112f1c0824bce595ddb10f5a5e602a358d4db9a40a053c1f9187f8264f00",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_battle_study.png",
-      "category": "supplied-concept-art",
-      "sha256": "ebfc411e6f3b17c0bffa0ff37f9721d45db5fec989598e2e5d0dcb6471306ad3",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_taiidan_blue.png",
-      "category": "supplied-concept-art",
-      "sha256": "5f233f6422d555bc615ed81dbeebb05f5e7bb83ea8298215c60ef1b3d3e7700e",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_bentusi_lights.png",
-      "category": "supplied-concept-art",
-      "sha256": "80128e748b299d6ad1b9ad298467150f18c687dba5779291a4884671fb921d5f",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_chamber.png",
-      "category": "supplied-concept-art",
-      "sha256": "9f559ef21b2b114157b5490821bf89ed6f1609dd4fad87311d5c0182c3325cc5",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_taiidan_dark.png",
-      "category": "supplied-concept-art",
-      "sha256": "75ab55c231657b9d3eb1631a453d0871c7ff4d540e375d410c28fb18163ccf6e",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_mothership_flight.png",
-      "category": "supplied-concept-art",
-      "sha256": "51a0f60297eb1b04c29c452d510dc5352c57335064f8bad6609210af2f2ce22c",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/ui/concept_strike_study.png",
-      "category": "supplied-concept-art",
-      "sha256": "5533ceecb498155b2fb229d8faafb6384898da27e1c035ccd071cad920aa6378",
-      "approval": "Project owner supplied and approved this concept art for translucent UI panels",
-      "public_domain_claim": false
-    },
-    {
-      "path": "Content/missions/CataclysmMission02.rtxlight",
-      "category": "authored-text",
-      "sha256": "316fe71d96fcf0b839eae1f7d430fe8b22a17f08c56c99d01ddc17df79504d87"
-    },
-    {
-      "path": "Content/missions/CataclysmMission02.rtxmap",
-      "category": "authored-text",
-      "sha256": "7ffb75a6f6be711764d28fdee1a5794287c9e9840c7b8e55fbe8c1ad4c7cf047"
-    },
-    {
-      "path": "Content/ui/cata_beast_ship.png",
-      "category": "supplied-concept-art",
-      "sha256": "4c31ad281abd722526dd5dcec62439ee667ccc130ef6887b8cfe3dd19594ba30"
-    },
-    {
-      "path": "Content/ui/cata_beast_sphere.png",
-      "category": "supplied-concept-art",
-      "sha256": "f86b6f8f756e628fb153cd205c98702a711cb8abcba47ed71fb53a89da5640b9"
-    },
-    {
-      "path": "Content/ui/cata_kuun_lan.png",
-      "category": "supplied-concept-art",
-      "sha256": "f8e8fcd506ba38d1e9128f55fecd03ba87abcc3d374f35d2785d7f213eaae0a9"
-    },
-    {
-      "path": "Content/ui/cata_patrolcraft.png",
-      "category": "supplied-concept-art",
-      "sha256": "642a03caa288233e895ffe804c10cf2eab781a126ed969aa5d4527120db2e883"
-    },
-    {
-      "path": "Content/ui/cata_strikecraft.png",
-      "category": "supplied-concept-art",
-      "sha256": "aea86a35edbd0a01812fa2e049efa32850ba839104baea826170c916bc8807fe"
-    },
-    {
-      "path": "Content/ui/cata_title.png",
-      "category": "supplied-concept-art",
-      "sha256": "24eac9076fef58ca68d1ac92081a1b0b6d72fb5eaff0eb35405cc17527f3121b"
     }
   ]
 }

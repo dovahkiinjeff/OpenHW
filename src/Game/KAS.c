@@ -816,15 +816,16 @@ void kasAddShipToTeam(Ship *ship,char *label)
 }
 
 //
-//  remove ship reference from any ship lists
+//  Remove the object from every labelled KAS selection.
 //
-void kasShipDied(Ship *ship)
+void kasSelectionObjectDied(SpaceObj *object)
 {
     sdword i = 0;
 
     while (i < SelectionsUsed)
     {
-        clRemoveShipFromSelection(Selections[i]->shipList.selection, ship);
+        clRemoveTargetFromSelection((SelectAnyCommand *)Selections[i]->shipList.selection,
+                                    (TargetPtr)object);
         ++i;
     }
 }

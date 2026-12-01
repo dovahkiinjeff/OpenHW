@@ -122,6 +122,7 @@ int main(int argc, char **argv)
     int i;
     testLayout(saveLayoutClassic());
     testLayout(saveLayoutCataclysm01());
+    testLayout(saveLayoutCataclysm02());
     testLayout(saveLayoutCurrent());
     CHECK(saveLayoutSupportsShipCount(CataMothershipSpecial + 1));
     CHECK(!saveLayoutSupportsShipCount(TOTAL_NUM_SHIPS + 1));

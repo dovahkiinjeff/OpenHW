@@ -38,6 +38,7 @@ int main(void)
     CHECK(hwBackdropContext(1,MISSION_CATA_1_HIIGARA,"","Cataclysm/BTG/Mission01.btg")==MISSION_CATA_1_HIIGARA);
     CHECK(hwBackdropRenderAsset(1,MISSION_CATA_1_HIIGARA,"Cataclysm/BTG/Mission01.btg",0)==16);
     CHECK(hwBackdropRenderAsset(1,MISSION_CATA_1_HIIGARA,"Cataclysm/BTG/Mission01.btg",1)==16);
+    CHECK(!hwBackdropUsesCataclysmMapLights(MISSION_CATA_1_HIIGARA));
     hwBackdropLightingName(name,sizeof(name),MISSION_CATA_1_HIIGARA);
     CHECK(strcmp(name,"CataclysmMission01.rtxlight")==0);
     hwBackdropMapName(name,sizeof(name),MISSION_CATA_1_HIIGARA);
@@ -48,6 +49,15 @@ int main(void)
     CHECK(strcmp(name,"CataclysmMission02.rtxlight")==0);
     hwBackdropMapName(name,sizeof(name),MISSION_CATA_2_OUTSKIRTS);
     CHECK(strcmp(name,"CataclysmMission02.rtxmap")==0);
+    CHECK(hwBackdropUsesCataclysmMapLights(MISSION_CATA_2_OUTSKIRTS));
+    CHECK(hwBackdropUsesCataclysmMapLights(MISSION_CATA_3_ECCLESIAM));
+    CHECK(!hwBackdropUsesCataclysmMapLights(MISSION_3_RETURN_TO_KHARAK));
+    CHECK(hwBackdropContext(1,MISSION_CATA_3_ECCLESIAM,NULL,"Cataclysm/BTG/Mission03.btg")==MISSION_CATA_3_ECCLESIAM);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_3_ECCLESIAM,"Cataclysm/BTG/Mission03.btg",0)==0);
+    hwBackdropLightingName(name,sizeof(name),MISSION_CATA_3_ECCLESIAM);
+    CHECK(strcmp(name,"CataclysmMission03.rtxlight")==0);
+    hwBackdropMapName(name,sizeof(name),MISSION_CATA_3_ECCLESIAM);
+    CHECK(strcmp(name,"CataclysmMission03.rtxmap")==0);
     a=hwBackdropContext(0,7,"Multiplayer/MapA","BTG/ez02.btg");
     b=hwBackdropContext(0,7,"Multiplayer/MapB","BTG/ez02.btg");
     CHECK(a>=0x40000000 && b>=0x40000000 && a!=b);

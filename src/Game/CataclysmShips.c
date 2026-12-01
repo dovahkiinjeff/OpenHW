@@ -92,7 +92,7 @@ bool32 cataShipCanCreate(ShipType type,shipsinprogress *factory,shipavailable *a
     total+=player->totalships;ofType+=player->shiptotals[type];
     for(node=universe.ShipList.head;node;node=node->next)
         cataExcludeScriptTotals((Ship *)listGetStructOfNode(node),player,type,&total,&ofType);
-    for(i=0;available[i].nJobs!=-1;i++)if(available[i].nJobs>0 && available[i].info){
+    for(i=0;available && available[i].nJobs!=-1;i++)if(available[i].nJobs>0 && available[i].info){
         ShipStaticInfo *info=available[i].info;n=available[i].nJobs;
         used+=n*economies[info->shiprace][info->shiptype].supportRequired;
         total+=n;if(info->shiptype==type)ofType+=n;
@@ -260,11 +260,21 @@ static void cataPreloadShipColors(ShipRace race, ShipType type, unsigned mask)
     SetTeamColorForShipAndRelatedStaticInfo(type, race, schemes);
 }
 
-void cataMission2PreloadShipColors(void)
+void cataPreloadMissionShipColors(void)
 {
-    /* Bushan-Re's script selects the same paint as Mission 1's Kushan
-       destroyers. Reserve it before registering the shared hull textures. */
-    cataPreloadShipColors(R1, StandardDestroyer, CATA_KUSHAN_DESTROYER_PAINT);
+    switch (spGetCurrentMission())
+    {
+        case MISSION_CATA_2_OUTSKIRTS:
+            /* Bushan-Re uses the paint of Mission 1's Kushan destroyers. */
+            cataPreloadShipColors(R1, StandardDestroyer, CATA_KUSHAN_DESTROYER_PAINT);
+            break;
+        case MISSION_CATA_3_ECCLESIAM:
+            /* Mission 3's pirate team callbacks apply paint 5 after loading. */
+            cataPreloadShipColors(R2, MinelayerCorvette, 1u << 5);
+            break;
+        default:
+            break;
+    }
 }
 
 void cataMission1PreloadFleet(void)

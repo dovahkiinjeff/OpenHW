@@ -36,6 +36,29 @@ typedef struct
 
 effectHandles effectHandle[NUM_HIT_EVENTS];
 
+#if SOUND
+static sdword soundExplosionAt(sdword event, vector position, real32 distance)
+{
+    real32 eq[SOUND_EQ_SIZE];
+    sdword row = (event - Exp_Flag) + EXPLOSION_OFFSET;
+    if (smSensorsActive || !mrRenderMainScreen || !SEinrange(row, distance))
+        return SOUND_NOTINITED;
+    return splayEPRV(SpecialEffectBank, SEpatch(SpecExpEventsLUT, 0, event),
+        eq, getPanAngle(position, EFFECT_SIZE, distance), SOUND_PRIORITY_MAX + 1,
+        SEequalize(row, distance, eq));
+}
+#endif
+
+void soundEventCataclysmCinematicExplosion(const Ship *ship)
+{
+#if SOUND
+    soundEventSelectGameBanks();
+    if (enableSFX && soundEventUsesCataclysm() && !(ship->flags & SOF_Hide))
+        soundExplosionAt(isCapitalShip(ship) ? Exp_DestDamageLarge : Exp_DestDamageSmallFast,
+            ship->posinfo.position, fsqrt(ship->cameraDistanceSquared));
+#endif
+}
+
 void SEinitHandles(void)
 {
 	sdword i;
@@ -336,21 +359,8 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 				break;
 	
 			case Exp_Flag:
-				if (smSensorsActive || !mrRenderMainScreen)
-				{
-					// don't want to play this sound from the manager screens
-					break;
-				}
-				dbgMessagef("SoundEventPlay: Explosion event %d", event);
 				effect = (Effect *)object;
-				dist = (real32)fsqrt(effect->cameraDistanceSquared);
-				if (SEinrange((event - Exp_Flag) + EXPLOSION_OFFSET, dist))
-				{
-					vol = SEequalize((event - Exp_Flag) + EXPLOSION_OFFSET, dist, tempEQ);
-					pan = getPanAngle(effect->posinfo.position, EFFECT_SIZE, dist);
-	
-					handle = splayEPRV(SpecialEffectBank, SEpatch(SpecExpEventsLUT, 0, event), tempEQ, pan, SOUND_PRIORITY_MAX + 1, vol);
-				}
+				handle = soundExplosionAt(event, effect->posinfo.position, fsqrt(effect->cameraDistanceSquared));
 				break;
 	
 			case Hit_Flag:

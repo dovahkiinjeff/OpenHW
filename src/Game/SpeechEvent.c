@@ -218,7 +218,12 @@ void soundEventCataclysmSpeechSkip(void)
 void soundEventCataclysmSpeech(sdword event,sdword variable)
 {
     CataSpeechPhrase phrase;char error[256];unsigned i;sdword mapped;
-    if(!hwCataSpeechPhrase((unsigned)event,variable,&phrase,error,sizeof(error)))cataScriptFault(error);
+    if(!hwCataSpeechPhrase((unsigned)event,variable,&phrase,error,sizeof(error))){
+        /* The owned prologue cues row 347, whose sentence has no samples. */
+        if(singlePlayerCataclysmPrologue() && (event&0x7ff)==347)return;
+        cataScriptFault(error);
+        return;
+    }
     soundEventCataclysmSpeechSkip();
     subMessageEnded=0;
     cataSpeechUntil=universe.totaltimeelapsed+(real32)phrase.durationMilliseconds*0.001f;
@@ -1364,9 +1369,7 @@ sdword speechEventQueue(void *object, sdword event, sdword var, sdword variation
         if(event & (SPEECH_TYPE_NIS | SPEECH_TYPE_ANIMATIC)){
             soundEventCataclysmSpeech(event,var<0?0:var);return 0;
         }
-        /* Selection has an explicit original event/ship identity adapter.
-           Other command/chatter IDs remain excluded until ported. */
-        return cataSelectionSpeech(object,event,var,playernum);
+        return cataCommandSpeech(object,event,var,playernum);
     }
     if (!enableSpeech || soundpaused)
     {

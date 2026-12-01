@@ -1,5 +1,6 @@
 // Real production compute shader, offscreen textures only; no HWND/swapchain.
 #include "../src/Modern/FGEffectGuides.cpp"
+#include "../src/Modern/D3D12AgilityRuntime.h"
 #include <dxgi1_6.h>
 #include <d3d12sdklayers.h>
 #include <array>
@@ -497,6 +498,7 @@ void gpuTests(Fixture &f)
 
 int main(int argc, char **argv)
 {
+    hwmodern::activateAgilityRuntime();
     cpuAnalyticTests();
     if (argc > 1 && std::strcmp(argv[1], "--cpu-only") == 0)
     {

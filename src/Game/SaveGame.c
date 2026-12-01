@@ -681,10 +681,10 @@ void LoadPreGameInfo(void)
     {
         universeLoadEverythingNeeded();
 
-        /* Older Mission 2 saves omitted Bushan-Re's scripted paint slot. */
-        if (sp && spGetCurrentMission() == MISSION_CATA_2_OUTSKIRTS)
+        /* Old saves may omit paint slots applied by mission callbacks. */
+        if (sp)
         {
-            cataMission2PreloadShipColors();
+            cataPreloadMissionShipColors();
         }
 
         /* RTX: direct-load migration for already-captured foreign factories.

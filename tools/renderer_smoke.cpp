@@ -3,6 +3,7 @@
 // game, modifying player settings, or requiring proprietary game assets.
 #include "../src/Modern/ModernRaytracing.cpp"
 #include "../src/Modern/FrameWorker.h"
+#include "../src/Modern/D3D12AgilityRuntime.h"
 #include "DustSunVisibilityShader.h"
 #include <d3d12sdklayers.h>
 #include <stdexcept>
@@ -55,6 +56,7 @@ static void validateDustSunPipeline(ID3D12Device *device,
 }
 
 int main(int argc, char **argv) try {
+    hwmodern::activateAgilityRuntime();
     const bool feedbackPerformance = argc > 1 && std::strcmp(argv[1], "feedback-perf") == 0;
     const bool disableFeedbackCapture = argc > 1 && std::strcmp(argv[1], "no-capture") == 0;
     const bool disableStreaming = argc > 1 && std::strcmp(argv[1], "no-streaming") == 0;

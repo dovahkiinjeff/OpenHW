@@ -19,6 +19,37 @@ static sdword cataScriptFindMarkedAsteroids(GrowSelection *result)
             growSelectAddShip(result,(Ship*)object);}
     return result->selection->numShips;
 }
+
+/* Both original mine queries return a labelled generic object selection. */
+static sdword cataScriptFindMines(GrowSelection *result, Volume *volume,
+                                const vector *origin, sdword radius)
+{
+    Node *node;
+    real32 radiusSquared = (real32)radius * (real32)radius;
+    if (!result || !result->selection || (!volume && !origin))
+        return 0;
+    growSelectReset(result);
+    for (node = universe.MissileList.head; node; node = node->next)
+    {
+        Missile *missile = listGetStructOfNode(node);
+        if (missile->missileType != MISSILE_Mine)
+            continue;
+        if (volume)
+        {
+            if (!volPointInside(volume, &missile->posinfo.position))
+                continue;
+        }
+        else
+        {
+            vector offset;
+            vecSub(offset, missile->posinfo.position, *origin);
+            if (vecMagnitudeSquared(offset) > radiusSquared)
+                continue;
+        }
+        growSelectAddShip(result, (Ship *)missile);
+    }
+    return result->selection->numShips;
+}
 /* Original 00493400 queries the first ship's inside/docked flag. The host's
    bit 3 means CircularGuard; its existing hide-without-hyperspace test is the
    matching inside-hangar representation used by kasfShipsSelectNotDocked. */

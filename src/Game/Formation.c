@@ -2824,7 +2824,7 @@ static scriptStructEntry SomtaawParadeScriptTable[] =
     { NULL,NULL,0,0 }
 };
 
-static void paradeLoadSomtaaw(void)
+void paradeLoadSomtaaw(void)
 {
     ParadeTypeInfo *info=&paradeTypeInfos[PARADE_SOMTAAW];
     memset(info,0,sizeof(*info));

@@ -6,7 +6,9 @@ static const struct CataResearchIdentity {TechnologyType slot;const char *name,*
     {CATA_REPAIR_TECH,"TECH_REPAIR","Repair technology","Allows Workers to repair friendly ships."},
     {CATA_SALVAGE_TECH,"TECH_SALVAGE","Salvage technology","Allows Workers to salvage eligible targets and tow them to a processing ship."},
     {CATA_MIMIC_TECH,"TECH_MIMIC","Mimic technology","Enables Mimic technology and disguises."},
-    {CATA_AFTERBURNER_TECH,"TECH_AFTERBURNER","Afterburner","Enables afterburners on compatible ships."}
+    {CATA_AFTERBURNER_TECH,"TECH_AFTERBURNER","Afterburner","Enables afterburners on compatible ships."},
+    {CATA_MICRO_SHIP_TECH,"TECH_MICRO_SHIP","Microship construction","Enables construction of compatible microships."},
+    {CATA_MISSILE_TECH,"TECH_MISSILE","Missile Launcher","Required for construction of Somtaaw Destroyers and Dreadnoughts."}
 };
 sdword cataCampaignTechSlot(const char *name)
 {

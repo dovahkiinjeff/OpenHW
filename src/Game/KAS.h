@@ -86,7 +86,7 @@ GrowSelection *kasGrowSelectionPtr(char *label);
 
 GrowSelection *kasGetGrowSelectionPtrIfExists(char *label);
 
-void kasShipDied(Ship *ship);
+void kasSelectionObjectDied(SpaceObj *object);
 
 void kasGrowSelectionClear(GrowSelection *ships);
 

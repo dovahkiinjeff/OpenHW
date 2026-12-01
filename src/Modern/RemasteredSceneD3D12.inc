@@ -81,13 +81,6 @@ ID3D12PipelineState *backgroundPipelineFor(ID3D12Device *device, unsigned int id
     BackgroundProgram &program=backgroundPrograms[id];
     auto found=program.pipelines.find(flags);
     if (found!=program.pipelines.end()) return found->second.Get();
-    ComPtr<ID3DBlob> vs, errors;
-    if (FAILED(D3DCompile(backgroundVertexShader,std::strlen(backgroundVertexShader),"RemasteredSceneVS",
-        nullptr,nullptr,"BackgroundVS","vs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&vs,&errors)))
-    {
-        HW_DIAG_FPRINTF(stderr,"[RemasteredScene] VS compile failed: %s\n",errors ? (char*)errors->GetBufferPointer() : "unknown");
-        return nullptr;
-    }
     D3D12_INPUT_ELEMENT_DESC inputs[] = {
         {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
         {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
@@ -99,7 +92,6 @@ ID3D12PipelineState *backgroundPipelineFor(ID3D12Device *device, unsigned int id
     static_assert(sizeof(HWBackgroundVertex)==80,"background translation vertex stride");
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
     desc.pRootSignature=r.backgroundRoot.Get();
-    desc.VS={vs->GetBufferPointer(),vs->GetBufferSize()};
     desc.PS={program.pixelShader.data(),program.pixelShader.size()};
     desc.InputLayout={inputs,7}; desc.SampleMask=UINT_MAX;
     desc.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -130,7 +122,24 @@ ID3D12PipelineState *backgroundPipelineFor(ID3D12Device *device, unsigned int id
     stencil.StencilFunc=D3D12_COMPARISON_FUNC_ALWAYS;
     desc.DepthStencilState.BackFace=stencil;
     ComPtr<ID3D12PipelineState> pso;
-    HRESULT hr=device->CreateGraphicsPipelineState(&desc,IID_PPV_ARGS(&pso));
+    const HRESULT hr = hwmodern::tryShaderModels(device, [&](hwmodern::ShaderModel model) {
+        ComPtr<ID3DBlob> vs, errors;
+        if (model == hwmodern::ShaderModel::Compatibility)
+        {
+            const HRESULT compiled = D3DCompile(backgroundVertexShader, std::strlen(backgroundVertexShader),
+                "RemasteredSceneVS", nullptr, nullptr, "BackgroundVS", "vs_5_0",
+                D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vs, &errors);
+            if (FAILED(compiled))
+            {
+                if (errors) HW_DIAG_FPRINTF(stderr, "[RemasteredScene] VS compile failed: %s\n",
+                    static_cast<const char *>(errors->GetBufferPointer()));
+                return compiled;
+            }
+            desc.VS = hwmodern::shaderBytecode(vs.Get());
+        }
+        else desc.VS = hwmodern::shaders::BackgroundVS.get(model);
+        return device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(pso.ReleaseAndGetAddressOf()));
+    });
     if (FAILED(hr)) { HW_DIAG_FPRINTF(stderr,"[RemasteredScene] PSO %u/%u failed: 0x%08lx\n",id,flags,hr); return nullptr; }
     program.pipelines.emplace(flags,pso);
     return pso.Get();

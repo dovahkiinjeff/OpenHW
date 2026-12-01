@@ -137,6 +137,38 @@ static void testCarriedModules(void)
     universe.ShipList.head = NULL;
 }
 
+static void testMineQueries(void)
+{
+    Missile nearMine = {0}, farMine = {0}, regularMissile = {0};
+    GrowSelection result;
+    vector origin = {100.0f, 0.0f, 0.0f};
+    Volume volume = {0};
+
+    nearMine.missileType = farMine.missileType = MISSILE_Mine;
+    regularMissile.missileType = MISSILE_Regular;
+    farMine.posinfo.position.x = 200.0f;
+    regularMissile.posinfo.position.x = 10.0f;
+    nearMine.missilelink.structptr = &nearMine;
+    farMine.missilelink.structptr = &farMine;
+    regularMissile.missilelink.structptr = &regularMissile;
+    nearMine.missilelink.next = &regularMissile.missilelink;
+    regularMissile.missilelink.next = &farMine.missilelink;
+    universe.MissileList.head = &nearMine.missilelink;
+    growSelectInit(&result);
+
+    CHECK(cataScriptFindMines(&result, NULL, &origin, 100) == 2);
+    CHECK((void *)result.selection->ShipPtr[0] == &nearMine);
+    CHECK((void *)result.selection->ShipPtr[1] == &farMine);
+    CHECK(cataScriptFindMines(&result, NULL, &origin, 99) == 0);
+    CHECK(cataScriptFindMines(&result, &volume, NULL, 0) == 1);
+    CHECK((void *)result.selection->ShipPtr[0] == &nearMine);
+    CHECK(cataScriptFindMines(&result, NULL, NULL, 0) == 0);
+    CHECK(result.selection->numShips == 1);
+
+    growSelectClose(&result);
+    universe.MissileList.head = NULL;
+}
+
 int main(void){
     AITeam team={0};AITeamMove move={0};
     Ship target={0},attacker={0},other={0};CommandToDo first={0},second={0};GrowSelection targets,result,actors,attack;
@@ -233,6 +265,7 @@ int main(void){
     CHECK(cataScriptReinforcementRace(HeavyInterceptor,"kHeavyInterceptor",R2)==R1);
     CHECK(cataScriptReinforcementRace(HeavyInterceptor,"tHeavyInterceptor",R1)==R2);
     testCarriedModules();
+    testMineQueries();
     growSelectClose(&targets);growSelectClose(&result);growSelectClose(&actors);growSelectClose(&attack);
     printf("Cataclysm mission support: %d checks passed.\n",checks);return 0;
 }

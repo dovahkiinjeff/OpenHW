@@ -1161,6 +1161,15 @@ void MakeTargetsOnlyNonForceAttackTargets(SelectAnyCommand *selection,Player *cu
             goto dontremove;
         }
 
+        if (target->objtype == OBJ_MissileType && ((Missile *)target)->missileType == MISSILE_Mine &&
+            singlePlayerGame && spGetCurrentMission() == MISSION_CATA_3_ECCLESIAM &&
+            ((Missile *)target)->playerowner &&
+            ((Missile *)target)->playerowner != curplayer &&
+            !allianceArePlayersAllied(curplayer, ((Missile *)target)->playerowner))
+        {
+            goto dontremove;
+        }
+
         if (target->attributes & (ATTRIBUTES_KillerCollDamage|ATTRIBUTES_HeadShotKillerCollDamage))
         {
             goto dontremove;

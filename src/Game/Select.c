@@ -39,6 +39,7 @@
 #include "mainrgn.h"
 #include "Veterancy.h"
 #include "CataclysmCampaign.h"
+#include "SinglePlayer.h"
 #include "Options.h"
 #include "ModernGraphics.h"
 #include <SDL.h>
@@ -265,6 +266,12 @@ static void selRectDragInternal(Node *startNode, Camera *camera, rectangle *scre
         }
 
         if (target->flags & SOF_Dead)
+        {
+            goto nexttarget;
+        }
+
+        if (target->objtype == OBJ_MissileType && smSensorsActive && singlePlayerGame &&
+            spGetCurrentMission() == MISSION_CATA_3_ECCLESIAM && !cataCampaignMinefieldRevealed())
         {
             goto nexttarget;
         }

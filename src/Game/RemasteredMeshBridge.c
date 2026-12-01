@@ -10,7 +10,7 @@
 #include "CRC32.h"
 #include "RemasteredSubsystem.h"
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-#include "PersistentMeshSource.h"
+#include "MeshPersistentRaster.h"
 #endif
 
 typedef struct meshRmCapture {
@@ -201,16 +201,7 @@ meshdata *meshCreateRemasteredHierarchy(HwRmSubsystemInstance *instance,
     mesh->name = mesh->object[0].pName;
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
     for(i=0;i<capture->count;++i) {
-        polygonobject *obj=&mesh->object[i];HWPersistentMeshSource source={0};
-        source.identity=obj->pPolygonList;source.vertices=obj->pVertexList;
-        source.normals=obj->pNormalList;source.polygons=obj->pPolygonList;
-        source.vertexCount=obj->nVertices;source.normalCount=obj->nFaceNormals+obj->nVertexNormals;
-        source.polygonCount=obj->nPolygons;source.vertexStride=sizeof(vertexentry);
-        source.normalStride=sizeof(normalentry);source.polygonStride=sizeof(polyentry);
-        source.normalIndexOffset=offsetof(vertexentry,iVertexNormal);
-        source.faceNormalOffset=offsetof(polyentry,iFaceNormal);source.materialOffset=offsetof(polyentry,iMaterial);
-        source.indexOffset[0]=offsetof(polyentry,iV0);source.indexOffset[1]=offsetof(polyentry,iV1);source.indexOffset[2]=offsetof(polyentry,iV2);
-        source.uvOffset[0]=offsetof(polyentry,s0);source.uvOffset[1]=offsetof(polyentry,s1);source.uvOffset[2]=offsetof(polyentry,s2);
+        HWPersistentMeshSource source = meshPersistentRasterSource(&mesh->object[i]);
         hwglRegisterImmutableMesh(&source);
     }
 #endif

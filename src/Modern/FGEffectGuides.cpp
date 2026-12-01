@@ -1,5 +1,13 @@
 #include "DiagnosticPolicy.h"
 #include "FGEffectGuides.h"
+#if __has_include("EffectGuideShaderVariants.h")
+#include "EffectGuideShaderVariants.h"
+#else
+#include "D3D12ShaderVariants.h"
+namespace hwmodern::shaders {
+inline constexpr ShaderVariants MergeEffectGuides;
+}
+#endif
 
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -231,17 +239,30 @@ bool initialize(ID3D12Device *device)
     result = device->CreateRootSignature(0, rootBlob->GetBufferPointer(), rootBlob->GetBufferSize(),
         IID_PPV_ARGS(&state.root));
     if (FAILED(result)) return failed("root creation", result);
-    result = D3DCompile(effectGuideShader, std::strlen(effectGuideShader), "FGEffectGuides", nullptr,
-        nullptr, "MergeEffectGuides", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &shader, &errors);
-    if (FAILED(result))
-    {
-        if (errors) HW_DIAG_FPRINTF(stderr, "[FrameGeneration] %s\n", static_cast<const char *>(errors->GetBufferPointer()));
-        return failed("shader compilation", result);
-    }
     D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline = {};
     pipeline.pRootSignature = state.root.Get();
-    pipeline.CS = {shader->GetBufferPointer(), shader->GetBufferSize()};
-    result = device->CreateComputePipelineState(&pipeline, IID_PPV_ARGS(&state.pipeline));
+    result = tryShaderModels(device, [&](ShaderModel model) {
+        if (model == ShaderModel::Compatibility)
+        {
+            errors.Reset();
+            const HRESULT compiled = D3DCompile(effectGuideShader, std::strlen(effectGuideShader),
+                "FGEffectGuides", nullptr, nullptr, "MergeEffectGuides", "cs_5_0",
+                D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &shader, &errors);
+            if (FAILED(compiled))
+            {
+                if (errors) HW_DIAG_FPRINTF(stderr, "[FrameGeneration] %s\n",
+                    static_cast<const char *>(errors->GetBufferPointer()));
+                return compiled;
+            }
+            pipeline.CS = shaderBytecode(shader.Get());
+        }
+        else
+        {
+            pipeline.CS = shaders::MergeEffectGuides.get(model);
+            if (!pipeline.CS.pShaderBytecode) return E_FAIL;
+        }
+        return device->CreateComputePipelineState(&pipeline, IID_PPV_ARGS(state.pipeline.ReleaseAndGetAddressOf()));
+    });
     if (FAILED(result)) return failed("pipeline creation", result);
     D3D12_DESCRIPTOR_HEAP_DESC heap = {};
     heap.NumDescriptors = slotCount * descriptorsPerSlot;

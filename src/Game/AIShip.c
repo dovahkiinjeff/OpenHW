@@ -13,6 +13,7 @@
 
 #include "AIShip.h"
 #include "CataclysmShips.h"
+#include "CataclysmDisguise.h"
 #include "SinglePlayer.h"
 
 #include "AITrack.h"
@@ -2217,8 +2218,10 @@ Ship *aishipmineaquiretarget(Missile *mine)
 
         //ship = (Ship *)listGetStructOfNode(shipnode);
 
-        if ( (ship->playerowner == mine->playerowner) ||
-             (allianceIsShipAlly(ship,mine->playerowner)) )
+        if (ship->playerowner == mine->playerowner ||
+            allianceIsShipAlly(ship, mine->playerowner) ||
+            (ship->specialFlags2 & SPECIAL_2_CataIgnoreMines) ||
+            (ship->shiptype == CataMimic && cataDisguiseConcealsFrom(ship, mine->playerowner)))
         {   //don't target are ships....
             goto nextnode;
         }

@@ -19,11 +19,13 @@
 #include "Select.h"
 #include "CommandLayer.h"
 #include "CommandDefs.h"
+#include "Formation.h"
 #include "ShipSelect.h"
 #include "SinglePlayer.h"
 #include "ResearchAPI.h"
 #include "CameraCommand.h"
 #include "Camera.h"
+#include "Ping.h"
 #include "mainrgn.h"
 #include "Sensors.h"
 #include "Tutor.h"
@@ -50,6 +52,16 @@ void cataScriptFault(const char *message){dbgFatalf(DBG_Loc,"Cataclysm mission: 
 void *cataScriptCurrentTeam(void){return CurrentTeamP;}
 void *cataScriptCurrentShips(void){return CurrentTeamP?&CurrentTeamP->shipList:NULL;}
 int cataScriptMessageCount(void){return cataKasMessageCount();}
+#if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
+uint32_t cataScriptCurrentTeamHash(void)
+{
+    return CurrentTeamP ? cataScriptHash(CurrentTeamP->kasLabel) : 0;
+}
+unsigned cataScriptOriginalLanguage(void)
+{
+    return (unsigned)strCurLanguage < 3 ? (unsigned)strCurLanguage : 0;
+}
+#endif
 void cataScriptScope(int missionScope){cataKasScope=missionScope?0:CurrentTeamP?cataScriptHash(CurrentTeamP->kasLabel):0;}
 const char *cataScriptText(uint32_t address){const char *text=hwCataOriginalText(address);if(!text)cataScriptFault("Original campaign text is missing or incompatible");return text;}
 const char *cataScriptLocalizedText(uint32_t address){const char *text=hwCataLocalizedText(address,strCurLanguage);if(!text)cataScriptFault("Original localized campaign text is missing or incompatible");return text;}
@@ -232,22 +244,55 @@ static void switchOwner(GrowSelection *selection,bool32 fullTransfer)
     }
     universe.collUpdateAllBlobs=TRUE;
 }
-static sdword playerShipsNear(GrowSelection *selection,sdword radius)
+static bool32 isPlayerScriptShip(const Ship *ship)
 {
-    sdword i;Node *node;Ship *anchor,*ship;vector position,delta;
-    if(!selection || !selection->selection->numShips)return 0;
-    anchor=selection->selection->ShipPtr[0];
-    for(i=0;i<selection->selection->numShips;i++){
-        anchor=selection->selection->ShipPtr[i];
-        if(anchor->playerowner==&universe.players[0])break;
+    /* Allied script-controlled ships are also player-owned in Cataclysm. */
+    return ship->playerowner == &universe.players[0] &&
+        !(ship->flags & (SOF_Dead | SOF_Hide | SOF_Hyperspace | SOF_Cloaked));
+}
+
+static sdword selectPlayerShipsNear(GrowSelection *selection, const Ship *anchor, sdword radius)
+{
+    Node *node;
+    if (!selection) return 0;
+    growSelectReset(selection);
+    if (!anchor) return 0;
+    for (node = universe.ShipList.head; node; node = node->next)
+    {
+        Ship *ship = (Ship *)listGetStructOfNode(node);
+        vector delta;
+        if (!isPlayerScriptShip(ship)) continue;
+        vecSub(delta, ship->posinfo.position, anchor->posinfo.position);
+        if (vecMagnitudeSquared(delta) <= (real32)radius * radius)
+            growSelectAddShip(selection, ship);
     }
-    position=anchor->posinfo.position;growSelectReset(selection);
-    for(node=universe.ShipList.head;node;node=node->next){
-        ship=(Ship *)listGetStructOfNode(node);
-        /* Allied script-controlled ships are still player-owned in retail. */
-        if(ship->playerowner!=&universe.players[0] || ship->flags&(SOF_Dead|SOF_Hide|SOF_Hyperspace|SOF_Cloaked))continue;
-        vecSub(delta,ship->posinfo.position,position);
-        if(vecMagnitudeSquared(delta)<=(real32)radius*radius)growSelectAddShip(selection,ship);
+    return selection->selection->numShips;
+}
+
+static sdword playerShipsNear(GrowSelection *selection, sdword radius)
+{
+    sdword i;
+    Ship *anchor = NULL;
+    if (!selection) return 0;
+    for (i = 0; i < selection->selection->numShips; ++i)
+    {
+        anchor = selection->selection->ShipPtr[i];
+        if (anchor->playerowner == &universe.players[0]) break;
+    }
+    return selectPlayerShipsNear(selection, anchor, radius);
+}
+
+static sdword selectDetectablePlayerShips(Volume *volume, GrowSelection *selection)
+{
+    Node *node;
+    if (!selection || !volume) return 0;
+    growSelectReset(selection);
+    for (node = universe.ShipList.head; node; node = node->next)
+    {
+        Ship *ship = (Ship *)listGetStructOfNode(node);
+        if (isPlayerScriptShip(ship) && !cataDisguiseConcealsFrom(ship, &universe.players[1]) &&
+            volPointInside(volume, &ship->posinfo.position))
+            growSelectAddShip(selection, ship);
     }
     return selection->selection->numShips;
 }
@@ -393,7 +438,15 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
             growSelectClose(&attackers);growSelectClose(&targets);
         }
         break;
-    case 0x00492780:kasfFormationDelta();break;
+    case 0x00492780:
+        kasfFormationDelta();
+        if (spGetCurrentMission() == MISSION_CATA_1_HIIGARA && CurrentTeamP &&
+            cataScriptHash(CurrentTeamP->kasLabel) == cataScriptHash("PesterHInt1"))
+        {
+            kasfTacticsAggressive();
+            formationSetSpreadForSelection(&universe.mainCommandLayer, CurrentTeamP->shipList.selection, 800);
+        }
+        break;
     case 0x00492810:kasfFormationClaw();break;
     case 0x00492910:return number(kasfRandom(N(0),N(1)));
     case 0x00492960:kasfGuardShips(S(0));break;
@@ -414,6 +467,17 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x00492d20:return number(kasfShipsCount(S(0)));
     case 0x00492db0:return number(kasfFindShipsInside(P(0,Volume),S(1)));
     case 0x00492e90:return number(playerShipsNear(S(0),N(1)));
+    case 0x00492f80:{
+        Ship *anchor = CurrentTeamP && CurrentTeamP->shipList.selection->numShips
+            ? CurrentTeamP->shipList.selection->ShipPtr[0] : NULL;
+        return number(selectPlayerShipsNear(S(0), anchor, N(1)));
+    }
+    case 0x00493060:{
+        const SelectCommand *team = CurrentTeamP ? CurrentTeamP->shipList.selection : NULL;
+        const vector *origin = team && team->numShips ? &team->ShipPtr[0]->posinfo.position : NULL;
+        return number(cataScriptFindMines(S(0), NULL, origin, N(1)));
+    }
+    case 0x00493130:return number(cataScriptFindMines(S(1), P(0,Volume), NULL, 0));
     case 0x004931a0:return number(kasfFindShipsNearPoint(S(0),V(1),N(2)));
     case 0x00493980:kasfShipsSetDamageFactor(S(0),N(1));break;
     case 0x004939d0:kasfShipsClearDamageFactor(S(0));break;
@@ -429,7 +493,21 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x00493e00:return number(kasfTeamCountOriginal());
     case 0x00494160:switchOwner(CurrentTeamP?&CurrentTeamP->shipList:NULL,N(0));break;
     case 0x004941a0:kasfMoveTo(V(0));break;
+    case 0x00494310:{
+        hvector *location = V(0);
+        return number(CurrentTeamP && location && kasfNearby(location, N(1)));
+    }
+    case 0x004943d0:{
+        hvector *first = V(0), *second = V(1);
+        return number(first && second ? kasfFindDistance(first, second) : 0);
+    }
     case 0x00494630:cataScriptDockTeam(T(0));break;
+    case 0x004946a0:{
+        GrowSelection *dockers = S(0), *host = S(1);
+        if (dockers && host && dockers->selection->numShips && host->selection->numShips)
+            kasfShipsDockSupportWith(dockers, host);
+        break;
+    }
     case 0x00494750:kasfDockStay(T(0));break;
     case 0x004947c0:kasfLaunch();break;
     /* Retail 4948a0 tests every ship's launch-completion flag and its
@@ -442,12 +520,42 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x00494e70:kasfObjectiveCreate(X(0),X(1),X(2));break;
     case 0x00494f60:kasfObjectiveSet(X(0),TRUE);break;
     case 0x00495180:return number(cataScriptSelectSalvagers(S(0),S(1),S(2)));
+    case 0x00495260:{
+        GrowSelection *result = S(0), *source = S(1);
+        sdword count = N(2);
+        if (!result || !source)
+            break;
+        count = min(max(count, 0), source->selection->numShips);
+        if (result == source)
+        {
+            result->selection->numShips = count;
+        }
+        else
+        {
+            growSelectReset(result);
+            for (i = 0; i < count; ++i)
+                growSelectAddShip(result, source->selection->ShipPtr[i]);
+        }
+        return number(count);
+    }
     case 0x004952b0:return number(kasfShipsSelectNotDocked(S(0),S(1)));
     case 0x00495410:return number(cataScriptSelectMembers(S(0),S(1),S(2)));
     case 0x004954d0:return number(cataScriptSelectPlayerCombatShips(S(0),S(1)));
     case 0x00495560:return number(selectOwner(S(0),S(1),TRUE));
     case 0x00495620:return number(selectOwner(S(0),S(1),FALSE));
     case 0x00495690:return number(kasfShipsSelectType(S(0),S(1),X(2)));
+    case 0x00495950:{
+        GrowSelection *result = S(0), *source = S(1);
+        sdword index = N(2);
+        Ship *selected;
+        if (!result || !result->selection || !source || !source->selection ||
+            index < 0 || index >= source->selection->numShips)
+            return number(0);
+        selected = source->selection->ShipPtr[index];
+        growSelectReset(result);
+        growSelectAddShip(result, selected);
+        return number(result->selection->numShips);
+    }
     case 0x00495a50:return number(kasfShipsSelectNearby(S(0),S(1),V(2),N(3)));
     case 0x00495bd0:return number(kasfShipsAdd(S(0),S(1)));
     case 0x00495c40:return number(kasfShipsRemove(S(0),S(1)));
@@ -455,7 +563,16 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x00495e80:kasfPingAddPoint(V(0),X(1));break;
     case 0x00495ea0:kasfPingRemove(X(0));break;
     case 0x00495eb0:kasfStop();break;
+    case 0x00495ee0:
+        ships = S(0);
+        if (ships && ships->selection->numShips)
+            clWrapHalt(&universe.mainCommandLayer, ships->selection);
+        break;
     case 0x00495f00:kasfHarvest();break;
+    case 0x00496050:
+        if (CurrentTeamP && CurrentTeamP->shipList.selection->numShips)
+            clWrapSpecial(&universe.mainCommandLayer, CurrentTeamP->shipList.selection, NULL);
+        break;
     case 0x00496190:return number(kasfCameraGetAngleDeg());
     case 0x004961b0:ccChangeAngleDeclination(&universe.mainCameraCommand,DEG_TO_RAD((real32)N(0)),currentCameraStackEntry(&universe.mainCameraCommand)->remembercam.declination);cameraSetEyePosition(&universe.mainCameraCommand.actualcamera);break;
     case 0x004961f0:return number(kasfCameraGetDeclinationDeg());
@@ -469,6 +586,13 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x004964e0:kasfTutRemovePointer(X(0));break;
     case 0x00496530:kasfTutRemoveAllPointers();break;
     case 0x00496720:kasfTutDisableFlags(X(0));break;
+    case 0x004967e0:
+        ships = S(0);
+        if (ships && ships->selection->numShips)
+            kasfTutCameraFocus(ships);
+        else
+            ccFocus(&universe.mainCameraCommand, (FocusCommand *)&selSelected);
+        break;
     case 0x00496870:kasfTutCameraFocusFar(S(0));break;
     case 0x00496930:
         universe.mainCameraCommand.actualcamera.distance=(real32)N(0);
@@ -530,9 +654,27 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x004980c0:rmEnableShip(StrToShipRace(X(1)),StrToShipType(X(0)),N(2));break;
     case 0x00498230:cataCampaignRestoreFleet();break;
     case 0x00498270:cataScriptScheduleScuttle(S(0));break;
+    case 0x00498490:cataCampaignSetMinefieldRevealed(N(0) != 0);break;
     case 0x004984c0:setInvulnerable(S(0),N(1));break;
     case 0x004985f0:return number(selectRace(S(0),S(1),N(2)));
     case 0x00498790:selectMothership(S(0));break;
+    case 0x004987e0:return number(selectDetectablePlayerShips(P(0,Volume), S(1)));
+    case 0x00498b80:{
+        GrowSelection *source = S(0);
+        const char *label = X(1);
+        MaxSelection single = {0};
+        if (!source)
+            break;
+        single.numShips = 1;
+        for (i = 0; i < source->selection->numShips; ++i)
+        {
+            char name[256];
+            snprintf(name, sizeof(name), "%s%d", label, i);
+            single.ShipPtr[0] = source->selection->ShipPtr[i];
+            pingAnomalySelectionPingAdd(name, (SelectCommand *)&single);
+        }
+        break;
+    }
     case 0x00498c10:cataCampaignUpgradeActivate(X(0));break;
     case 0x00498c70:cataCampaignApplyUpgrades(S(0));break;
     case 0x00498cb0:return number(cataSalvageProcessedCount(StrToShipType(X(0)),N(1)));
@@ -546,6 +688,12 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x00499870:return number(anyIdle(S(0)));
     case 0x004998c0:return number(cataScriptTeamIdle(CurrentTeamP));
     case 0x00499c70:createInside(S(0),X(1),N(2),S(3),N(4));break;
+    case 0x0049a080:
+        ships = S(0);
+        if (ships)
+            for (i = 0; i < ships->selection->numShips; ++i)
+                bitSetTo(ships->selection->ShipPtr[i]->specialFlags2, SPECIAL_2_CataIgnoreMines, N(1) & 1);
+        break;
     case 0x0049a100:sortDistance(S(0),V(1));break;
     case 0x0049a790:return number(cataScriptOrderTargets(S(0),S(1)));
     case 0x0049ad80:return number(cataScriptSelectInside(S(0),S(1)));
@@ -553,9 +701,11 @@ CataScriptArg cataScriptDispatch(unsigned api,const CataScriptArg *args,unsigned
     case 0x0049a2a0:cataCampaignSensorCenter(V(0));break;
     case 0x0049a460:ships=S(0);cataSalvageSetProcessingHost(ships && ships->selection->numShips?ships->selection->ShipPtr[0]:NULL);break;
     case 0x0049aae0:ships=S(0);if(ships)for(i=0;i<ships->selection->numShips;i++)ships->selection->ShipPtr[i]->colorScheme=(ubyte)N(1);break;
+    case 0x00494f70: /* The original KAS entry jumps to the objective implementation. */
     case 0x004d6480:kasfObjectiveDestroyAll();break;
+    case 0x00491cb0: /* The original KAS entry jumps to the defeat implementation. */
     case 0x0051be70:
-        HW_DIAG_FPRINTF(stderr,"[CataclysmMission1] Scripted defeat at %.2f seconds.\n",universe.totaltimeelapsed);
+        HW_DIAG_FPRINTF(stderr,"[CataclysmCampaign] Scripted defeat at %.2f seconds.\n",universe.totaltimeelapsed);
         singlePlayerMissionFailedCB();break;
     default:{char error[96];snprintf(error,sizeof(error),"Unimplemented recovered API %08X",api);cataScriptFault(error);}
     }

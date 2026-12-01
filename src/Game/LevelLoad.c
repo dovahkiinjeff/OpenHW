@@ -1953,10 +1953,13 @@ static void llExcludeShip(char *directory,char *field,void *dataToFillIn)
         if(!strcasecmp(string,"ALL")){
             SetInfoNeededForShipAndRelatedStaticInfo(CataMessagePod,R1,(bool8)(size_t)dataToFillIn);
             SetInfoNeededForShipAndRelatedStaticInfo(CataSlipgateLarge,R1,(bool8)(size_t)dataToFillIn);
+            SetInfoNeededForShipAndRelatedStaticInfo(CataEcclesiam,R1,(bool8)(size_t)dataToFillIn);
         }else if(!strcasecmp(string,"dSlipgateLarge"))
             SetInfoNeededForShipAndRelatedStaticInfo(CataSlipgateLarge,R1,(bool8)(size_t)dataToFillIn);
         else if(!strcasecmp(string,"dMessagePod"))
             SetInfoNeededForShipAndRelatedStaticInfo(CataMessagePod,R1,(bool8)(size_t)dataToFillIn);
+        else if(!strcasecmp(string,"dEcclesiam"))
+            SetInfoNeededForShipAndRelatedStaticInfo(CataEcclesiam,R1,(bool8)(size_t)dataToFillIn);
         return;
     }
     race = StrToShipRace(string);

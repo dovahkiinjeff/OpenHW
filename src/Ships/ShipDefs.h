@@ -113,7 +113,7 @@ typedef ShipType_enum ShipType;
 
 #define CATA_FIRST_SHIP        CataScout
 #define CATA_LAST_COMPONENT    CataMothershipSpecial
-#define CATA_LAST_SHIP         CataMCV
+#define CATA_LAST_SHIP         CataEcclesiam
 #define TOTAL_CATA_SHIPS       (CATA_LAST_SHIP-CATA_FIRST_SHIP+1)
 #define IS_CATA_SHIP(type)     ((type)>=CATA_FIRST_SHIP && (type)<=CATA_LAST_SHIP)
 #define DefaultShip           (CATA_LAST_SHIP+1)

@@ -41,6 +41,7 @@
 #include "glinc.h"
 #include "HS.h"
 #include "InfoOverlay.h"
+#include "KAS.h"
 #include "LaunchMgr.h"
 #include "LevelLoad.h"
 #include "MadLinkIn.h"
@@ -4302,6 +4303,8 @@ bool32 univDeleteDeadShip(Ship *ship, sdword deathBy)
             detachedDeath = rmPresentationShipDeath(ship);
             if (!detachedDeath)
                 detachedDeath = rmFxShipDeath(ship);
+            if (detachedDeath && (ship->flags & SOF_NISShip) && soundEventUsesCataclysm())
+                soundEventCataclysmCinematicExplosion(ship);
             if (!detachedDeath && explosion)
             {
                 colSize = ((ShipStaticInfo *)(ship->staticinfo))->staticheader.staticCollInfo.collspheresize;
@@ -5134,6 +5137,8 @@ void DeleteDeadMissile(Missile *missile, sdword deathBy)
     }
     bobObjectDied((SpaceObj *)missile,&universe.collBlobList);
     pingObjectDied((SpaceObj *)missile);
+    if (missile->missileType == MISSILE_Mine)
+        kasSelectionObjectDied((SpaceObj *)missile);
 
     univRemoveAllTargetReferencesFromBullets((SpaceObjRotImpTarg *)missile);
     univRemoveAllTargetReferencesFromMissiles((SpaceObjRotImpTarg *)missile);
@@ -5231,6 +5236,14 @@ bool32 univObjectOutsideWorld(SpaceObj *obj)
     vector pos = obj->posinfo.position;
     vector oldpos = pos;
     vector zero = { 0.0f, 0.0f, 0.0f };
+
+    /* Cataclysm 005c1f70 tests each axis of the simulation bounds. */
+    if (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()))
+    {
+        return fabsf(pos.x) > smUniverseSizeX ||
+               fabsf(pos.y) > smUniverseSizeY ||
+               fabsf(pos.z) > smUniverseSizeZ;
+    }
 
     pieMovePointClipToLimits(smUniverseSizeX,smUniverseSizeY,smUniverseSizeZ,&zero,&pos);
 
@@ -6311,7 +6324,7 @@ void univCheckShipState(Ship *ship)
         {
             if (!(singlePlayerGame && (ship->playerowner->playerIndex == 1)))        // don't apply to KAS ships in single player game
             {
-                if (univObjectOutsideWorld((SpaceObj *)ship))
+                if (!cataShipComponentHost(ship) && univObjectOutsideWorld((SpaceObj *)ship))
                 {
                     vector newdest;
                     SelectCommand *selectmove = getShipAndItsFormation(&universe.mainCommandLayer,ship);

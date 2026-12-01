@@ -1,5 +1,6 @@
 #include "../Network/DedicatedServer.h"
 #include "../Modern/DiagnosticPolicy.h"
+#include "../Modern/RenderCpuTimings.h"
 /*=============================================================================
     Name    : mesh.c
     Purpose : Functions to load, manipulate and render polygon meshes.
@@ -32,7 +33,7 @@
 #include "Memory.h"
 #include "RemasteredEmission.h"
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-#include "PersistentMeshSource.h"
+#include "MeshPersistentRaster.h"
 #endif
 #include "Vector.h"
 #include "texreg.h"
@@ -682,18 +683,20 @@ static bool32 meshModernTryRegisterLoosePng(
     hwModernGraphicsRegisterSurfaceTextureNamed(
         material, textureKey, (unsigned int)width, (unsigned int)height,
         surfaceRgba, emissiveRgba, normalRgba, (const unsigned int *)materialRgba);
+    if (meshModernSurfaceDiagEnabled())
+    {
+        HW_DIAG_FPRINTF(stderr,
+            "[ModernTexture] DXR DDS/image replaces LIF: %s -> %s (%dx%d) normal=%s material=%s\n",
+            lifName, pngName, width, height,
+            normalRgba != NULL ? "sidecar" : "default",
+            materialRgba != NULL ? "sidecar" : "default");
+    }
     if (materialRgba != NULL) hwModernGraphicsFreeDecodedDds(materialRgba);
     if (normalRgba != NULL) memFree(normalRgba);
     memFree(emissiveRgba);
     memFree(surfaceRgba);
     if (ddsPixels) hwModernGraphicsFreeDecodedDds(pixels);
     else stbi_image_free(pixels);
-    if (meshModernSurfaceDiagEnabled())
-    {
-        HW_DIAG_FPRINTF(stderr,
-            "[ModernTexture] DXR DDS/image replaces LIF: %s -> %s (%dx%d)\n",
-            lifName, pngName, width, height);
-    }
     return TRUE;
 }
 
@@ -1129,6 +1132,8 @@ static void meshSubmitModernRaytracingObjectEx(polygonobject *object,
         return;
     }
 
+    HW_RENDER_CPU_BEGIN(previousMeshPhase,
+        forceShadowSubmit ? HWRenderCpuShadowMeshDxr : HWRenderCpuMeshDxr);
     cached=meshSurfaceCacheFind(object,materials,iColorScheme);
     if(cached) {
         surfaces=cached->surfaces;memcpy(baseColor,cached->baseColor,sizeof(baseColor));
@@ -1233,6 +1238,7 @@ submitModernSurfaces:
         (unsigned long long)meshMotionOwner,
         meshMotionOwner != 0 ? (unsigned long long)(uintptr_t)object : 0);
     if (temporarySurfaces) memFree(surfaces);
+    HW_RENDER_CPU_END(previousMeshPhase);
 }
 
 static void meshSubmitModernRaytracingObject(polygonobject *object,
@@ -4067,6 +4073,7 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
     normalentry *normal, *normalList;
     sdword currentMaterial = -1;
     GLenum mode = GL_SMOOTH;
+    bool32 immediateOpen = TRUE;
 
 #ifdef HW_ENABLE_D3D12_BACKEND
     meshSubmitModernRaytracingObject(object, materials, iColorScheme);
@@ -4086,9 +4093,24 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
     meshEnableVertexArrays((void*)vertexList, 0, object->nVertices);
 
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    int persistentAvailable=!meshDrawingDisguiseMorph && hwglCanDrawImmutableMesh(object->pPolygonList);
+    int persistentAvailable = FALSE;
+    int fastRecording = FALSE;
+    HWShipHullRecording hullRecording;
+    if (!meshDrawingDisguiseMorph)
+    {
+        if (hwglShipHullDrawActive())
+        {
+            const HWPersistentMeshSource source = meshPersistentRasterSource(object);
+            fastRecording = hwglBeginShipHullRecording(&source, &hullRecording);
+            persistentAvailable = fastRecording || hwglPrepareShipHullGeometry(&source);
+            immediateOpen = !fastRecording;
+        }
+        else
+            persistentAvailable = hwglCanDrawImmutableMesh(object->pPolygonList);
+    }
 #endif
-    glBegin(GL_TRIANGLES);                                  //prepare to draw triangles
+    if (immediateOpen)
+        glBegin(GL_TRIANGLES);
 
     for (iPoly = 0; iPoly < object->nPolygons; iPoly++)
     {
@@ -4099,14 +4121,16 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
 #endif
         if (polygon->iMaterial != currentMaterial)
         {                                                   //if a new material
-            glEnd();                                        //end current polygon run
+            if (immediateOpen)
+                glEnd();
             currentMaterial = polygon->iMaterial;           //remember current material
             meshApplyEngineMaterial(&materials[currentMaterial], iColorScheme);
             if (bFade)
             {
                 glEnable(GL_BLEND);
             }
-            glBegin(GL_TRIANGLES);                          //start new run
+            if (immediateOpen)
+                glBegin(GL_TRIANGLES);
 #if MESH_MATERIAL_STATS
             nMaterialChanges++;                             //record material stats
             iMaterialMax = max(currentMaterial, iMaterialMax);
@@ -4116,9 +4140,12 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
         if(persistentAvailable && (meshPolyMode==MPM_Texture || meshPolyMode==MPM_SmoothTexture)) {
             HWLegacyShadeState shade;unsigned consumed=0;
-            if(shCapturePersistentShade(&shade))
-                consumed=hwglDrawImmutableMesh(object->pPolygonList,(unsigned)iPoly,
-                    (unsigned)meshPolyMode,&shade);
+            if (shCapturePersistentShade(&shade))
+            {
+                consumed = fastRecording
+                    ? hwglRecordShipHullRun(&hullRecording, (unsigned)iPoly, (unsigned)meshPolyMode, &shade)
+                    : hwglDrawImmutableMesh(object->pPolygonList, (unsigned)iPoly, (unsigned)meshPolyMode, &shade);
+            }
             if(consumed) {
                 polyentry *last=polygon+consumed-1;
                 normalentry *lastNormal=&normalList[meshPolyMode==MPM_SmoothTexture?
@@ -4131,6 +4158,15 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
                 continue;
             }
             persistentAvailable=FALSE;
+        }
+        if (!immediateOpen)
+        {
+            /* Earlier runs have already been recorded. Resume the original
+               draw at this polygon. An untextured run may still be followed
+               by an eligible textured run, as in the original path. */
+            fastRecording = FALSE;
+            glBegin(GL_TRIANGLES);
+            immediateOpen = TRUE;
         }
 #endif
         switch (meshPolyMode)
@@ -4225,7 +4261,8 @@ void meshObjectRenderLit(polygonobject *object, materialentry *materials, sdword
         }
         polygon++;
     }
-    glEnd();                                            //done drawing these triangles
+    if (immediateOpen)
+        glEnd();
 
     meshDisableVertexArrays();
 
@@ -4805,7 +4842,10 @@ void meshObjectRenderR(polygonobject *object, materialentry *materials, sdword i
     MESH_OBJECT_RENDER(object, materials, iColorScheme)
     if(paintOwner && paintOwner->playerowner)
         meshBadgeDraw(object,paintOwner->playerowner->playerIndex,
-            paintOwner->playerowner->playerIndex==universe.curPlayerIndex);
+            paintOwner->playerowner==universe.curPlayerPtr &&
+            !(paintOwner->specialFlags2 & SPECIAL_2_CataScriptControlled) &&
+            (!(paintOwner->flags & SOF_NISShip) || IS_CATA_SHIP(paintOwner->shiptype) ||
+             !hwIsCataclysmMission(spGetCurrentMission())));
     else if(meshBadgePreview)meshBadgeDraw(object,0,1);
 
     shPopLightMatrix();
@@ -4839,6 +4879,7 @@ void meshRenderAuthoringPart(meshdata *mesh, sdword index)
 sdword meshRender(meshdata *mesh, sdword iColorScheme)
 {
     polygonobject *object;
+    materialentry *materials;
 
     meshFixupPacoUV(mesh, texLinearFiltering);
 
@@ -4854,9 +4895,10 @@ sdword meshRender(meshdata *mesh, sdword iColorScheme)
     nMaterialChanges = 0;
     iMaterialMax = 0;
 #endif //MESH_MATERIAL_STATS
+    materials = meshAppearanceMaterials(mesh, iColorScheme);
     for (object = &mesh->object[0]; object != NULL; object = object->pSister)
     {
-        meshObjectRenderR(object, meshAppearanceMaterials(mesh,iColorScheme), iColorScheme);
+        meshObjectRenderR(object, materials, iColorScheme);
     }
 #if MESH_MATERIAL_STATS
     meshMaterialChanges += nMaterialChanges;                //record material stats
@@ -5005,7 +5047,10 @@ mhlocalbinding *meshObjectRenderHierarchy(mhlocalbinding *binding, polygonobject
     MESH_OBJECT_RENDER(object, materials, iColorScheme)
     if(paintOwner && paintOwner->playerowner)
         meshBadgeDraw(object,paintOwner->playerowner->playerIndex,
-            paintOwner->playerowner->playerIndex==universe.curPlayerIndex);
+            paintOwner->playerowner==universe.curPlayerPtr &&
+            !(paintOwner->specialFlags2 & SPECIAL_2_CataScriptControlled) &&
+            (!(paintOwner->flags & SOF_NISShip) || IS_CATA_SHIP(paintOwner->shiptype) ||
+             !hwIsCataclysmMission(spGetCurrentMission())));
     else if(meshBadgePreview)meshBadgeDraw(object,0,1);
     shPopLightMatrix();
     glPopMatrix();
@@ -5025,6 +5070,7 @@ mhlocalbinding *meshObjectRenderHierarchy(mhlocalbinding *binding, polygonobject
 void meshRenderShipHierarchy(shipbindings *bindings, sdword currentLOD, meshdata *mesh, sdword iColorScheme)
 {
     polygonobject *object;
+    materialentry *materials;
     mhlocalbinding *binding;                                //binding list for this LOD
 
     meshFixupPacoUV(mesh, texLinearFiltering);
@@ -5048,9 +5094,10 @@ void meshRenderShipHierarchy(shipbindings *bindings, sdword currentLOD, meshdata
     iMaterialMax = 0;
 #endif //MESH_MATERIAL_STATS
     binding = bindings->localBinding[currentLOD];
+    materials = meshAppearanceMaterials(mesh, iColorScheme);
     for (object = &mesh->object[0]; object != NULL; object = object->pSister)
     {
-        binding = meshObjectRenderHierarchy(binding, object, meshAppearanceMaterials(mesh,iColorScheme), iColorScheme);
+        binding = meshObjectRenderHierarchy(binding, object, materials, iColorScheme);
     }
 #if MESH_MATERIAL_STATS
     meshMaterialChanges += nMaterialChanges;                //record material stats
