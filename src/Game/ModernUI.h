@@ -14,7 +14,10 @@ struct Ship;
  */
 
 bool32 modernUIOwnsScreen(const char *screenName);
+extern udword modernUIMenuTheme;
+bool32 modernUICataclysmMenuSelected(void);
 void modernUIApplyPalette(void);
+void modernUISetDrawRegion(regionhandle region);
 /* Final, non-interactive overlay; reads the presenter's completed-frame FPS. */
 void modernUIDrawFPS(void);
 /* Recompose legacy FEMan controls into the responsive modern shell while

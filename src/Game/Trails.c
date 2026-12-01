@@ -1135,7 +1135,9 @@ void trailDrawCapitalGlow(shiptrail* trail, sdword LOD)
     glShadeModel(GL_SMOOTH);
 
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    /* Only capital plumes use continuous fragment glow shading. */
+    /* The current matrix places the local origin at the capital nozzle. */
+    if (hwglTracksEngineGlow())
+        hwglTrackEngineGlow(meshShipMotionIdentity(ship), trail->trailNum);
     hwglEngineGlow(colUbyteToReal(colRed(lightColor)),colUbyteToReal(colGreen(lightColor)),
         colUbyteToReal(colBlue(lightColor)),(160.0f/255.0f)*(bFade ? meshFadeAlpha : 1.0f),trail->exponent);
 #endif
@@ -1240,6 +1242,7 @@ void trailDrawCapitalGlow(shiptrail* trail, sdword LOD)
 
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
     hwglEngineGlow(0,0,0,0,0);
+    hwglTrackEngineGlow(0, 0);
 #endif
     glDisable(GL_NORMALIZE);
     g_NoMatSwitch = FALSE;
@@ -1355,6 +1358,10 @@ void trailDrawBillboardedSquareThingz(shiptrail* trail, trailsegment* seg, real3
         partFilter(TRUE);
 
         rndBillboardEnable(&pos);
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+        if (hwglTracksEngineGlow())
+            hwglTrackEngineGlow(meshShipMotionIdentity(ship), trail->trailNum);
+#endif
         haloColor = colRGBA(colRed(c), colGreen(c), colBlue(c), 60);
         bloomColor = colRGBA(
             MIN2(255, colRed(c) + 40),
@@ -1369,6 +1376,10 @@ void trailDrawBillboardedSquareThingz(shiptrail* trail, trailsegment* seg, real3
     else
     {
         rndBillboardEnable(&pos);
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+        if (hwglTracksEngineGlow())
+            hwglTrackEngineGlow(meshShipMotionIdentity(ship), trail->trailNum);
+#endif
         primCircleSolid3((vector*)&origin, rad * 2.0f, 32,
                          colRGBA(colRed(c), colGreen(c), colBlue(c), 54));
         primCircleSolid3((vector*)&origin, rad, 32,
@@ -1378,6 +1389,9 @@ void trailDrawBillboardedSquareThingz(shiptrail* trail, trailsegment* seg, real3
         rndBillboardDisable();
     }
 
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+    hwglTrackEngineGlow(0, 0);
+#endif
     glEnable(GL_CULL_FACE);
     rndLightingEnable(TRUE);
     glDepthMask(depthWriteWasEnabled);

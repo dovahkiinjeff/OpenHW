@@ -2,6 +2,37 @@
    (attackSimple), 005b0260 (shoot-all-guns), 005bf3a0 (Processor command),
    005bbc50 (Mothership command). Engine ABI adapters, no ship-header aliases. */
 #include "CataclysmShips.h"
+#include "../Modern/CataclysmData.h"
+
+real32 cataShipApplyArmourToBullet(const SpaceObjRotImpTarg *target, const Bullet *bullet)
+{
+    const Ship *ship;
+    unsigned armour, weapon;
+    real32 base, reduced;
+
+    if (target->objtype != OBJ_ShipType)
+        return bullet->damage;
+    ship = (const Ship *)target;
+    armour = ship->cataArmourLevel;
+    if (armour == 0 || armour > 2)
+        return bullet->damage;
+
+    weapon = (unsigned)bullet->cataWeaponTag - CATA_BULLET_WEAPON_TAG;
+    if (weapon >= 20)
+    {
+        /* Older campaign saves may contain projectiles with the live gun
+           still attached. New ones keep the row even after the shooter dies. */
+        const GunStatic *gun = bullet->gunowner ? bullet->gunowner->gunstatic : NULL;
+        if (!gun || !gun->cataDefinition)
+            return bullet->damage;
+        weapon = (unsigned)gun->cataWeaponClass;
+    }
+    base = hwCataWeaponDamage(weapon, 0);
+    reduced = hwCataWeaponDamage(weapon, armour);
+    /* 00546a20 selects the armour column and applies the shot multiplier.
+       Our bullet keeps the same multiplier baked into its column-zero damage. */
+    return base > 0.0f && reduced >= 0.0f ? bullet->damage * (reduced / base) : bullet->damage;
+}
 #include "AIShip.h"
 #include "Attack.h"
 #include "Gun.h"

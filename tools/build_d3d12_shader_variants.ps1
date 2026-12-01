@@ -71,6 +71,7 @@ $raster += Compile-Shader LegacyShipIndirectVS vs $legacySource
 $raster += Compile-Shader BuildShipDrawsCS cs (Join-Path $Source 'ShipIndirect.hlsl')
 $raster += Compile-Shader LegacyPS ps $legacySource
 $raster += Compile-Shader LegacyEffectPS ps $legacySource
+$raster += Compile-Shader LegacyGlowMotionPS ps $legacySource
 $raster += Compile-Shader LitOpaquePS ps $legacySource LegacyPS @('-D', 'HW_MISSION_LIGHTING=1', '-D', 'HW_MISSION_ALPHA_TEST=0')
 $raster += Compile-Shader LitCutoutPS ps $legacySource LegacyPS @('-D', 'HW_MISSION_LIGHTING=1', '-D', 'HW_MISSION_ALPHA_TEST=1')
 $raster += Compile-Shader MissionShadowVS vs $legacySource

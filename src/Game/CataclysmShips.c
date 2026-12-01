@@ -24,8 +24,19 @@ static CataShipNavigation navigation[NUM_RACES][TOTAL_NUM_SHIPS];
 sdword cataShipOriginalID(const Ship *ship)
 {
     if(!ship)return -1;
-    if(ship->shiprace==P1 && ship->shiptype==P1StandardCorvette)return 97;
-    if(ship->shiprace==P1 && ship->shiptype==P1Mothership)return 96;
+    if(ship->shiptype==CataEcclesiam)return 140;
+    if(ship->shiprace==P1)
+    {
+        switch (ship->shiptype)
+        {
+        case P1Fighter: return 93;
+        case P1IonArrayFrigate: return 94;
+        case P1MissileCorvette: return 95;
+        case P1Mothership: return 96;
+        case P1StandardCorvette: return 97;
+        default: break;
+        }
+    }
     return cataSoundShipObject(ship);
 }
 void cataShipSetGatePartner(Ship *ship,Ship *partner)

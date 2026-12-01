@@ -14,6 +14,8 @@
 #define CATA_AFTERBURNER_TECH AdvanceTacticalSupport
 #define CATA_MICRO_SHIP_TECH Chassis1
 #define CATA_MISSILE_TECH MissileWeapons
+#define CATA_ARMOUR2_TECH Chassis2
+#define CATA_ARMOUR3_TECH Chassis3
 sdword cataCampaignTechSlot(const char *name);
 const char *cataCampaignTechName(TechnologyType tech);
 const char *cataCampaignTechTitle(TechnologyType tech);
@@ -29,6 +31,7 @@ void cataCampaignOrderUpgrades(SelectCommand *selection);
 void cataCampaignUpdateShipUpgrade(struct Ship *ship);
 void cataCampaignDockedUpgrade(struct Ship *ship, const struct Ship *host);
 void cataCampaignInitializeShipUpgrades(struct Ship *ship);
+uword cataCampaignInitialArmour(const struct Ship *ship);
 void cataCampaignCopyShipUpgrades(struct Ship *destination,struct Ship *source);
 void cataCampaignCameraRequestSnap(real32 distance);
 bool32 cataCampaignCameraConsumeSnap(CameraCommand *command);

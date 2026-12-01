@@ -17,6 +17,7 @@
 #include "Demo.h"
 #include "main.h"
 #include "Memory.h"
+#include "ModernUI.h"
 #include "mouse.h"
 #include "Region.h"
 #include "Task.h"
@@ -1108,8 +1109,13 @@ void regFunctionsDraw(void)
 
     for (regNumberDraws--; regNumberDraws >= 0; regNumberDraws--)
     {
-        regRenderEvent[regNumberDraws].function(regRenderEvent[regNumberDraws].reg);
+        regrenderevent *event = &regRenderEvent[regNumberDraws];
+        /* Deleted regions leave a no-op in the draw queue. */
+        if (event->function == regNULLRenderFunction) continue;
+        modernUISetDrawRegion(event->reg);
+        event->function(event->reg);
     }
+    modernUISetDrawRegion(NULL);
     regRegionFrameDrawCount++;
 }
 

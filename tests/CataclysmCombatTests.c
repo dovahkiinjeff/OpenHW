@@ -21,6 +21,12 @@ void attackStraightForward(Ship *ship,SpaceObjRotImpTarg *target,real32 range,re
 bool32 gunCanShoot(Ship *ship,Gun *gun){(void)ship;return !gun->gunstatic->cataWeaponDisabled;}
 void gunShoot(Ship *ship,Gun *gun,SpaceObjRotImpTarg *target){(void)ship;(void)gun;(void)target;++fired;}
 void missileShoot(Ship *ship,Gun *gun,SpaceObjRotImpTarg *target){(void)ship;(void)gun;(void)target;++fired;}
+float hwCataWeaponDamage(unsigned weapon, unsigned armour)
+{
+    static const float damage[] = {80.0f, 75.0f, 50.0f};
+    CHECK(weapon == 0 && armour < 3);
+    return damage[armour];
+}
 #include "../src/Game/CataclysmCombat.c"
 #include "../src/Game/CataclysmWeaponFx.h"
 int main(void)
@@ -50,5 +56,24 @@ int main(void)
     gun.cataDefinition=FALSE;gun.cataWeaponClass=0;CHECK(!cataEnergyGun(&ship,0));
     info.shiptype=ResourceController;before=info;cataShipConfigureCombat(&info);
     CHECK(!memcmp(&info,&before,sizeof(info)));
-    free(guns);printf("PASS: %d original Cataclysm combat/energy ownership checks.\n",checks);return 0;
+    {
+        Bullet shot = {0};
+        SpaceObjRotImpTarg *hit = (SpaceObjRotImpTarg *)&ship;
+        ship.objtype = OBJ_ShipType;
+        shot.damage = 40.0f; /* Half-strength shot, with weapon class zero. */
+        shot.cataWeaponTag = CATA_BULLET_WEAPON_TAG;
+        CHECK(cataShipApplyArmourToBullet(hit, &shot) == 40.0f);
+        ship.cataArmourLevel = 1;
+        CHECK(cataShipApplyArmourToBullet(hit, &shot) == 37.5f);
+        ship.cataArmourLevel = 2;
+        CHECK(cataShipApplyArmourToBullet(hit, &shot) == 25.0f);
+        target.objtype = OBJ_DerelictType;
+        CHECK(cataShipApplyArmourToBullet(&target, &shot) == 40.0f);
+        shot.cataWeaponTag = 0;
+        CHECK(cataShipApplyArmourToBullet(hit, &shot) == 40.0f);
+        gun.cataDefinition = TRUE;
+        shot.gunowner = &guns->guns[0];
+        CHECK(cataShipApplyArmourToBullet(hit, &shot) == 25.0f);
+    }
+    free(guns);printf("PASS: %d original Cataclysm combat, armour and energy ownership checks.\n",checks);return 0;
 }

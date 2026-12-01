@@ -348,6 +348,43 @@ extern "C" float hwCataWeaponDamage(unsigned weaponClass,unsigned armorClass){
         return weaponDamage[weaponClass*3+armorClass];
     }catch(const std::exception& e){std::fprintf(stderr,"[Cataclysm weapons] %s\n",e.what());return -1;}
 }
+extern "C" int hwCataShipArmourInfo(unsigned originalShip, unsigned *base, unsigned *maximum)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (originalShip >= 145 || !base || !maximum)
+        return 0;
+    try {
+        // 005140a0 reads the base and 00514490 clamps to the second value.
+        const auto& bytes = executableData();
+        const auto offset = originalDataOffset(0x0072b318 + originalShip * 8, 8);
+        const auto initial = u32(bytes.data() + offset);
+        const auto limit = u32(bytes.data() + offset + 4);
+        if (initial > limit || limit > 2)
+            return 0;
+        *base = initial;
+        *maximum = limit;
+        return 1;
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
+extern "C" float hwCataArmourUpgradeTime(unsigned armourLevel)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (armourLevel > 2)
+        return 0.0f;
+    try {
+        const auto& bytes = executableData();
+        const auto offset = originalDataOffset(0x0072b1f8 + armourLevel * 4, 4);
+        float time;
+        std::memcpy(&time, bytes.data() + offset, sizeof(time));
+        return std::isfinite(time) && time >= 0.0f ? time : 0.0f;
+    } catch (const std::exception&) {
+        return 0.0f;
+    }
+}
+
 extern "C" const void *hwCataOriginalExecutableView(size_t *size)
 {
     if (!size) return nullptr;

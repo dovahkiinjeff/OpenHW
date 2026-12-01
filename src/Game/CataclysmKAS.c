@@ -73,9 +73,10 @@ void cataKasSend(AITeam *team,uint32_t message)
 {
     cataKasSendFrom(CurrentTeamP,team,message);
 }
-/* Retail Cataclysm queues carry numeric messages and hold 64 entries. Store
-   them in the existing saved variable bank rather than truncating IDs into
-   pointers or changing the legacy HW1 MsgQueue/save layout. */
+/* Retail Cataclysm queues carry numeric messages and wrap the count at 64.
+   Store them in the existing saved variable bank. */
+enum { CATA_KAS_MESSAGE_CAPACITY = 64 };
+
 static sdword cataQueueValue(AITeam *team,sdword slot,sdword sender,bool32 set,sdword value)
 {
     char key[32];AIVar *var;
@@ -85,17 +86,26 @@ static sdword cataQueueValue(AITeam *team,sdword slot,sdword sender,bool32 set,s
     if(set){if(!var)var=aivarCreate(key);aivarValueSet(var,value);}
     return var?aivarValueGet(var):0;
 }
+
+static sdword cataQueueCount(AITeam *team)
+{
+    sdword count = cataQueueValue(team, -1, 0, FALSE, 0);
+    // An older OpenHW save can have a count of 64 just before the next send.
+    return count == CATA_KAS_MESSAGE_CAPACITY ? 0 : count;
+}
+
 void cataKasSendFrom(AITeam *from,AITeam *to,uint32_t message)
 {
     sdword count;
     if(!to)dbgFatal(DBG_Loc,"Cataclysm message target team is missing");
-    count=cataQueueValue(to,-1,0,FALSE,0);
-    if(count<0 || count>=64)dbgFatal(DBG_Loc,"Cataclysm mission message queue overflow");
+    count=cataQueueCount(to);
+    if(count<0 || count>=CATA_KAS_MESSAGE_CAPACITY)
+        dbgFatal(DBG_Loc,"Invalid Cataclysm mission message count");
     cataQueueValue(to,count,0,TRUE,(sdword)message);
     cataQueueValue(to,count,1,TRUE,from?(sdword)cataScriptHash(from->kasLabel):0);
-    cataQueueValue(to,-1,0,TRUE,count+1);
+    cataQueueValue(to,-1,0,TRUE,(count+1)%CATA_KAS_MESSAGE_CAPACITY);
 }
-sdword cataKasMessageCount(void){return cataQueueValue(CurrentTeamP,-1,0,FALSE,0);}
+sdword cataKasMessageCount(void){return cataQueueCount(CurrentTeamP);}
 uint32_t cataKasMessagePop(sdword index)
 {
     sdword count=cataKasMessageCount();uint32_t message,sender;

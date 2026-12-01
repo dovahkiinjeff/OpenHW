@@ -20,6 +20,58 @@ static rectangle muiFrontendItem(bool32 right, sdword index, sdword count)
         panel.x1 - pad, top + index * (height + gap) + height);
 }
 
+enum { MUI_MAIN_ITEM_COUNT = 8 };
+
+typedef struct MuiCenteredMainLayout {
+    rectangle panel, heading, firstRow, theme, emblem;
+    sdword rowStep, drawerStep;
+} MuiCenteredMainLayout;
+
+static void muiBuildCenteredMainLayout(MuiCenteredMainLayout *out)
+{
+    sdword w = MAIN_WindowWidth, h = MAIN_WindowHeight;
+    sdword padding = MIN2(uiScaleSize(24), w / 16);
+    sdword width = MIN2(w - 2 * padding,
+        MAX2(uiScaleSize(220), MIN2(w / 4, uiScaleSize(390))));
+    sdword left = (w - width) / 2, right = left + width;
+    sdword headingHeight = MIN2(uiScaleSize(110), h / 6);
+    sdword themeWidth = MIN2(uiScaleSize(150), width);
+    sdword themeHeight = MIN2(uiScaleSize(32), h / 12);
+    sdword themeGap = MIN2(uiScaleSize(16), h / 30);
+    sdword rowGap, rowsHeight, top, themeTop, emblemSize;
+    sdword emblemTop = h * 15 / 1000;
+
+    out->rowStep = MAX2(1, MIN2(uiScaleSize(48), h / 20));
+    rowGap = MIN2(uiScaleSize(6), out->rowStep / 6);
+    rowsHeight = MUI_MAIN_ITEM_COUNT * out->rowStep - rowGap;
+    top = (h - headingHeight - rowsHeight - themeGap - themeHeight) / 2;
+    themeTop = top + headingHeight + rowsHeight + themeGap;
+    /* The resting controls stay centered. Reserve room below for the
+       larger of the two mutually exclusive drawers without moving its trigger. */
+    out->drawerStep = MAX2(1, MIN2(uiScaleSize(38),
+        (top - MIN2(uiScaleSize(12), h / 32)) / 4));
+    out->panel = muiRect(left - padding, 0, right + padding, h);
+    out->heading = muiRect(left, top, right, top + headingHeight);
+    emblemSize = MAX2(0, MIN2(MIN2(uiScaleSize(144), h * 15 / 100),
+                             MIN2(width, top - 2 * emblemTop)));
+    out->emblem = muiRect((w - emblemSize) / 2, emblemTop,
+        (w - emblemSize) / 2 + emblemSize, emblemTop + emblemSize);
+    out->firstRow = muiRect(left, out->heading.y1, right,
+        out->heading.y1 + out->rowStep - rowGap);
+    out->theme = muiRect((w - themeWidth) / 2, themeTop,
+        (w - themeWidth) / 2 + themeWidth, themeTop + themeHeight);
+}
+
+static rectangle muiCenteredMainDrawerItem(rectangle parent, sdword step,
+                                           sdword index, real32 expansion)
+{
+    sdword inset = MIN2(uiScaleSize(24), (parent.x1 - parent.x0) / 12);
+    sdword gap = MIN2(uiScaleSize(6), step / 5);
+    sdword top = parent.y1 + (sdword)((gap + index * step) * expansion + 0.5f);
+    sdword height = MAX2(1, (sdword)((step - gap) * expansion + 0.5f));
+    return muiRect(parent.x0 + inset, top, parent.x1 - inset, top + height);
+}
+
 typedef struct MuiStoryLayout {
     rectangle panel, preview, races[2], colors, thrust, start, load, back;
 } MuiStoryLayout;

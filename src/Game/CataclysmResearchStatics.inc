@@ -10,6 +10,7 @@ void cataCampaignResearchStatics(Player *player)
         cataResearch.TechNeededToResearch[slot]=0;cataResearch.TimeToComplete[slot]=duration;
     }
     /* Somtaaw single-player prerequisites from researchdepend.script. */
+    cataResearch.TechNeededToResearch[CATA_ARMOUR3_TECH] = TechToBit(CATA_ARMOUR2_TECH);
     cataResearch.TechNeededToBuildShip[CataAcolyte] = TechToBit(CATA_FIGHTER_DRIVE_TECH);
     cataResearch.TechNeededToBuildShip[CataMimic] = TechToBit(CATA_FIGHTER_DRIVE_TECH) | TechToBit(CATA_MIMIC_TECH);
     cataResearch.TechNeededToBuildShip[CataACV] = TechToBit(CATA_FIGHTER_DRIVE_TECH) | TechToBit(CATA_LINK_TECH);

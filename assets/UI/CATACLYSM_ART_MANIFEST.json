@@ -1,0 +1,58 @@
+[
+  {
+    "path": "cata_beast_ship.png",
+    "attachment": "codex-clipboard-8c3df05f-bd4c-43e7-9426-be4214e9df4a.png",
+    "sha256": "4c31ad281abd722526dd5dcec62439ee667ccc130ef6887b8cfe3dd19594ba30",
+    "width": 792,
+    "height": 445,
+    "context": "Cataclysm Story backdrop"
+  },
+  {
+    "path": "cata_beast_sphere.png",
+    "attachment": "codex-clipboard-0d19f55b-32ac-43fc-86c5-5dfaa0c82a7a.png",
+    "sha256": "f86b6f8f756e628fb153cd205c98702a711cb8abcba47ed71fb53a89da5640b9",
+    "width": 792,
+    "height": 445,
+    "context": "Cataclysm pause and quit menus"
+  },
+  {
+    "path": "cata_title.png",
+    "attachment": "codex-clipboard-d724e9af-54d1-4bad-8f0e-f4c277d90c59.png",
+    "sha256": "24eac9076fef58ca68d1ac92081a1b0b6d72fb5eaff0eb35405cc17527f3121b",
+    "width": 700,
+    "height": 900,
+    "context": "Cataclysm selection preview"
+  },
+  {
+    "path": "cata_strikecraft.png",
+    "attachment": "codex-clipboard-fd1a00aa-0876-427e-8cd4-6532a0b840fc.png",
+    "sha256": "aea86a35edbd0a01812fa2e049efa32850ba839104baea826170c916bc8807fe",
+    "width": 480,
+    "height": 224,
+    "context": "Cataclysm player setup and build manager"
+  },
+  {
+    "path": "cata_patrolcraft.png",
+    "attachment": "codex-clipboard-0f25614c-d6af-4e4d-9451-38bd0ba12555.png",
+    "sha256": "642a03caa288233e895ffe804c10cf2eab781a126ed969aa5d4527120db2e883",
+    "width": 645,
+    "height": 469,
+    "context": "Cataclysm research and launch managers"
+  },
+  {
+    "path": "cata_kuun_lan.png",
+    "attachment": "codex-clipboard-6adb103c-edac-4ce9-8d17-ff7c75608090.png",
+    "sha256": "f8e8fcd506ba38d1e9128f55fecd03ba87abcc3d374f35d2785d7f213eaae0a9",
+    "width": 640,
+    "height": 352,
+    "context": "Cataclysm Story panel and in-game save and load menus"
+  },
+  {
+    "path": "cata_beast_emblem.png",
+    "attachment": "homeworld-beast-aged-fangs.png",
+    "sha256": "cc88c9c15b0c42480b94bfa9346e3b9298bfcc390a1b973ad8530813e763fcf2",
+    "width": 1189,
+    "height": 1323,
+    "context": "Cataclysm main menu emblem"
+  }
+]

@@ -1,12 +1,51 @@
 /* Owned 00498c10/004f41a0/004f3fc0 activation, 00514140 ability mapping and
-   the ability-mask portion of 00514490. Armor/weapon-slot upgrade stages
-   remain separate imports; never manufacture their values from HW1 techs. */
+   the ship's installed abilities and armour from 00514490. */
 static sdword cataUpgradeValue(const char *key,bool32 write,sdword value)
 {
     AIVar *var=aivarFind((char*)key);
     if(write){if(!var)var=aivarCreate((char*)key);aivarValueSet(var,value);}
     return var?aivarValueGet(var):0;
 }
+/* The pending-upgrade UI treats this as another available upgrade. It is
+   outside the original ability mask and never enters saved ability values. */
+#define CATA_PENDING_ARMOUR 0x80000000u
+
+static unsigned cataUpgradeOwnerArmour(const Player *owner)
+{
+    const udword researched = owner->researchinfo.HasTechnology;
+    const bool32 scripted = owner == &universe.players[0];
+    /* Owned 00514140 translates research/activation ids 14 and 15. */
+    if ((researched & TechToBit(CATA_ARMOUR3_TECH)) ||
+        (scripted && cataUpgradeValue("CU0_15", FALSE, 0)))
+        return 2;
+    if ((researched & TechToBit(CATA_ARMOUR2_TECH)) ||
+        (scripted && cataUpgradeValue("CU0_14", FALSE, 0)))
+        return 1;
+    return 0;
+}
+
+uword cataCampaignInitialArmour(const Ship *ship)
+{
+    sdword original = cataShipOriginalID(ship);
+    unsigned base, maximum;
+    if (original < 0 || !hwCataShipArmourInfo((unsigned)original, &base, &maximum))
+        return 0;
+    return (uword)base;
+}
+
+static unsigned cataUpgradeAvailableArmour(const Ship *ship)
+{
+    sdword original;
+    unsigned base, maximum;
+    unsigned researched = cataUpgradeOwnerArmour(ship->playerowner);
+    if (researched <= ship->cataArmourLevel)
+        return ship->cataArmourLevel;
+    original = cataShipOriginalID(ship);
+    if (original < 0 || !hwCataShipArmourInfo((unsigned)original, &base, &maximum))
+        return ship->cataArmourLevel;
+    return min(researched, maximum);
+}
+
 static udword cataUpgradeOwnerMask(Player *owner)
 {
     static udword cachedResearch,cachedMask;
@@ -53,6 +92,7 @@ static udword cataUpgradeApplyShip(Ship *ship)
     char key[32];
     udword mask=cataUpgradeAvailableMask(ship);
     if(!ship->playerowner || cataShipOriginalID(ship)<0)return 0;
+    ship->cataArmourLevel = (uword)cataUpgradeAvailableArmour(ship);
     snprintf(key,sizeof(key),"CUMShip%u",(unsigned)ship->shipID.shipNumber);
     cataUpgradeValue(key,TRUE,(sdword)mask);return mask;
 }
@@ -66,6 +106,7 @@ void cataCampaignCopyShipUpgrades(Ship *destination,Ship *source)
     installed=aivarFind(sourceKey);mask=installed?(udword)aivarValueGet(installed):cataUpgradeApplyShip(source);
     snprintf(destinationKey,sizeof(destinationKey),"CUMShip%u",(unsigned)destination->shipID.shipNumber);
     cataUpgradeValue(destinationKey,TRUE,(sdword)mask);
+    destination->cataArmourLevel = source->cataArmourLevel;
 }
 bool32 cataCampaignShipHasUpgrade(Ship *ship,udword ability)
 {
@@ -85,9 +126,14 @@ udword cataCampaignPendingUpgrade(const Ship *ship)
        (ship->flags&(SOF_Dead|SOF_Disabled|SOF_Hyperspace)) ||
        (ship->specialFlags2&(SPECIAL_2_CataUpgrading|SPECIAL_2_CataScriptControlled)))return 0;
     available=cataUpgradeAvailableMask(ship);
-    if(!available)return 0;
-    snprintf(key,sizeof(key),"CUMShip%u",(unsigned)ship->shipID.shipNumber);
-    return available & ~(udword)cataUpgradeValue(key,FALSE,0);
+    if(available)
+    {
+        snprintf(key,sizeof(key),"CUMShip%u",(unsigned)ship->shipID.shipNumber);
+        available &= ~(udword)cataUpgradeValue(key,FALSE,0);
+    }
+    if (cataUpgradeAvailableArmour(ship) > ship->cataArmourLevel)
+        available |= CATA_PENDING_ARMOUR;
+    return available;
 }
 
 void cataCampaignOrderUpgrades(SelectCommand *selection)
@@ -109,6 +155,11 @@ void cataCampaignOrderUpgrades(SelectCommand *selection)
         }
         /* 00513f40 adds ten seconds for each ability, except the twenty
            second cloak field. 00514540 scales by the original SHP modifier. */
+        if (missing & CATA_PENDING_ARMOUR)
+        {
+            duration += hwCataArmourUpgradeTime(cataUpgradeOwnerArmour(ship->playerowner));
+            missing &= ~CATA_PENDING_ARMOUR;
+        }
         if(missing&0x10000u)duration+=10.0f;
         for(;missing;missing&=missing-1)duration+=10.0f;
         duration*=cataShipUpgradeTimeModifier(ship);

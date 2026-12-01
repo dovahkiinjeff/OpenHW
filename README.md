@@ -1,13 +1,13 @@
 # OpenHW 1.1.15
 
-**Latest release:** [OpenHW 1.4](RELEASE_NOTES_1.4.md). Existing players can update in place through Launcher. For a new installation, use the full installer in a new writable folder.
+**Latest release:** [OpenHW 1.4.2](RELEASE_NOTES_1.4.2.md). Existing players can update in place through Launcher. For a new installation, use the full installer in a new writable folder.
 
 > [!IMPORTANT]
 > **New baseline:** download and run the complete 1.1.15 installer, or choose Update now in Launcher. Select an existing OpenHW folder to replace its program files while preserving player files. An owned Collection is required for new or older-data imports. Earlier patch-chain and separate-folder instructions below are historical and superseded by the [1.1.15 notes](docs/RELEASE_NOTES_1.1.15.md).
 
 [![OpenHW](assets/UI/startup_splash.png)](https://github.com/dovahkiinjeff/OpenHW/releases/latest)
 
-[**Download the complete OpenHW 1.4 installer**](https://openhw.tech/downloads/v1.4/OpenHW-Setup.exe) · [Release and source](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4) · [Contributors](https://openhw.tech/#/contributors)
+[**Download the complete OpenHW 1.4.2 installer**](https://openhw.tech/downloads/v1.4.2/OpenHW-Setup.exe) · [Release and source](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4.2) · [Contributors](https://openhw.tech/#/contributors)
 
 **The full 1.1.1 installer requires a fresh installation in a separate folder. Do not apply the old 1.0 patch chain to it.** Put OpenHW-Setup.exe in the new folder, select your owned Homeworld Remastered Collection, and let setup build the game there. Your old installation, saves and settings are not overwritten. Launcher.exe and Updater.exe are included.
 

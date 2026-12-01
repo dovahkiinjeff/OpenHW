@@ -19,14 +19,14 @@ TEXT_TYPES = {'.owshipdef', '.owsubsystem', '.rmnative',
 UI_PLATES = {
     'concept_bentusi_study.png', 'concept_galactic_plan.png', 'concept_new_dock.png', 'concept_galactic_route.png', 'concept_hangar_sketch.png', 'concept_repair_study.png', 'concept_frigate_grey.png', 'concept_carrier_study.png', 'concept_battle_study.png', 'concept_taiidan_blue.png', 'concept_bentusi_lights.png', 'concept_chamber.png', 'concept_taiidan_dark.png', 'concept_mothership_flight.png', 'concept_strike_study.png',
     'archive_plate.png', 'campaign_plate.png', 'fleet_plate.png',
-    'systems_plate.png', 'menu_backdrop.png', 'production_plate.png',
+    'systems_plate.png', 'menu_backdrop.png', 'cata_menu_backdrop.png', 'production_plate.png',
     'startup_splash.png', 'concept_interceptor.png', 'concept_science.png',
     'concept_dock.png', 'concept_corvette.png', 'concept_blue_corvette.png',
     'concept_bridge.png', 'concept_hangar.png', 'concept_industry.png',
     'concept_nebula.png', 'concept_mothership.png', 'concept_engineering.png',
     'concept_cockpit.png', 'concept_drone.png',
     'cata_title.png', 'cata_strikecraft.png', 'cata_patrolcraft.png',
-    'cata_kuun_lan.png', 'cata_beast_sphere.png', 'cata_beast_ship.png',
+    'cata_kuun_lan.png', 'cata_beast_sphere.png', 'cata_beast_ship.png', 'cata_beast_emblem.png',
 }
 CATACLYSM_NATIVE_SHIPS = frozenset({
     'sAcolyte', 'sACV', 'sMothership', 'sMothershipArmour', 'sMothershipDockingBay',
@@ -41,10 +41,11 @@ GAME_FORMATS = {'.big', '.obig', '.hwt', '.hod', '.mad', '.geo', '.peo',
                 '.vce', '.wxd', '.bik', '.wav', '.ogg', '.mp3', '.wem',
                 '.dds', '.lif', '.png', '.jpg', '.jpeg', '.tga', '.obj', '.owevents', '.wf'}
 
-# User-supplied menu audio, explicitly requested for inclusion; PCM conversion
-# of the supplied MP3. Pin the exact output rather than allowing audio broadly.
-RUNTIME_SUPPLIED = {'Data/UI/archive_signal.wav':
-    '1549ae3d6ce7dd661939bbaa2fdf87fd6169130e6f4558559687173d842955a6'}
+# Pin the explicitly supplied menu audio rather than allowing audio broadly.
+RUNTIME_SUPPLIED = {
+    'Data/UI/archive_signal.wav': '1549ae3d6ce7dd661939bbaa2fdf87fd6169130e6f4558559687173d842955a6',
+    'Data/UI/cata_menu_theme.wav': '0505d456372e921e998d98da482769fd399ef337f272bb9e3a88a600f27f5f1b',
+}
 
 
 def digest(path):

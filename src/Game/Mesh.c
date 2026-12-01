@@ -293,15 +293,26 @@ unsigned long long meshMotionDerelictIdentity(const void *owner)
 #endif
 }
 
+unsigned long long meshShipMotionIdentity(const void *owner)
+{
+#ifdef HW_ENABLE_D3D12_BACKEND
+    const Ship *ship = (const Ship *)owner;
+    return ship != NULL
+        ? shipMotionIdentityAcquire(&meshMotionIdentities, ship, ship->shipID.shipNumber)
+        : 0;
+#else
+    (void)owner;
+    return 0;
+#endif
+}
+
 void meshSetEngineMaterialOwner(const void *owner)
 {
     paintSetOwner(owner);
     const Ship *ship=(const Ship *)owner;
     meshEngineBlend=0;
 #ifdef HW_ENABLE_D3D12_BACKEND
-    meshMotionOwner = ship != NULL
-        ? shipMotionIdentityAcquire(&meshMotionIdentities, ship,
-                                    ship->shipID.shipNumber) : 0;
+    meshMotionOwner = meshShipMotionIdentity(owner);
     hwglCaptureEngineIdle(-1.0f);
     meshBadgeSetMotionOwner(meshMotionOwner);
 #endif

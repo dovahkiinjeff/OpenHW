@@ -384,6 +384,7 @@ bool32 meshRemasteredGunHasSound(const void *ship,unsigned int gun);
 void *meshRemasteredInstance(const void *ship,float *modelScale);
 bool32 meshRemasteredMarkerPosition(const void *ship, const char *semantic, vector *position);
 bool32 meshRemasteredMarkerTransform(const void *ship, const char *semantic, hmatrix *transform);
+unsigned long long meshShipMotionIdentity(const void *ship);
 void meshSetEngineMaterialOwner(const void *ship);
 /* Renderer-only lifetimes; never stored in serialized gameplay records. */
 void meshMotionRegisterShip(const void *ship);

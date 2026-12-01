@@ -267,6 +267,8 @@ struct RasterCommand
     size_t fixedStateIndex = 0;
     bool effectGuidePerspective = false;
     bool engineTrail = false;
+    bool glowMotionValid = false;
+    float glowMotion[2] = {};
     bool shipHull = false;
     std::shared_ptr<ImmutableRasterGeometry> immutableGeometry;
     float skyConstants[12] = {};
@@ -436,6 +438,19 @@ bool gpuShipIndirectEnabled()
 }
 bool gDetachedDirty = false;
 bool gFrameGenerationGuidesEnabled = false;
+bool gTrackEngineGlow = false;
+bool gGlowMotionValid = false;
+bool gGlowMotionRecorded = false;
+uint64_t gGlowFrame = 0;
+std::array<float, 2> gGlowMotion = {};
+struct GlowAnchorHistory
+{
+    std::array<float, 2> uv;
+    std::array<float, 2> motion;
+    uint64_t frame = 0;
+    bool motionValid = false;
+};
+std::unordered_map<uint64_t, GlowAnchorHistory> gGlowAnchors;
 
 Mat4 &currentMatrix()
 {
@@ -794,6 +809,12 @@ void configureDrawCommand(RasterCommand &command,
 {
     command.state = g.draw;
     command.engineTrail = g.engineTrail;
+    if (gGlowMotionValid)
+    {
+        command.glowMotionValid = true;
+        std::copy(gGlowMotion.begin(), gGlowMotion.end(), command.glowMotion);
+        gGlowMotionRecorded = true;
+    }
     // Only an actual 3D perspective draw has clip.w == -viewZ. Never treat
     // orthographic UI or pretransformed screen-space quads as world FX.
     command.effectGuidePerspective = !verticesArePretransformed &&
@@ -1260,7 +1281,7 @@ struct GpuRenderer
 {
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3DBlob> legacyVertexShader, legacyPixelShader, missionPixelShaders[2];
-    ComPtr<ID3DBlob> effectGuidePixelShader;
+    ComPtr<ID3DBlob> effectGuidePixelShader, glowMotionPixelShader;
     unsigned int legacyShaderCompilations=0;
     ComPtr<ID3D12DescriptorHeap> srvHeap;
     ComPtr<ID3D12DescriptorHeap> samplerHeap;
@@ -1277,9 +1298,8 @@ struct GpuRenderer
     ComPtr<ID3D12Resource> depth;
     D3D12_RESOURCE_STATES depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
     ComPtr<ID3D12Resource> effectDepth;
-    D3D12_RESOURCE_STATES effectDepthState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
-        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-    unsigned int effectDepthWidth = 0, effectDepthHeight = 0;
+    ComPtr<ID3D12Resource> glowMotion;
+    bool glowMotionReady = false;
     bool effectDepthReady = false;
     bool effectDepthFailed = false;
     ComPtr<ID3D12PipelineState> missionSkyPipeline;
@@ -1476,6 +1496,7 @@ cbuffer DrawConstants : register(b0)
     uint GpuFixedFunctionEnabled;
     float EngineBlend;
     float2 Padding1;
+    float2 GlowMotionUv;
 };
 )"
 #include "ShipReflectionShader.inc"
@@ -1757,23 +1778,43 @@ struct EffectGuideOutput
     float4 color : SV_Target0;
     float linearDepth : SV_Target1;
 };
+// Padding1.x marks GL_ONE source blend, where alpha does not attenuate RGB.
+float EffectLight(float4 color)
+{
+    return max(max(abs(color.r), abs(color.g)), abs(color.b)) *
+        (Padding1.x > 0.5 ? 1.0 : saturate(color.a));
+}
+
 EffectGuideOutput LegacyEffectPS(PSInput input)
 {
     EffectGuideOutput output;
     output.color = LegacyPS(input);
-    // RT0 keeps its exact legacy result. A separate MIN-blended target gets
-    // depth only where the sampled fragment meaningfully contributes light.
-    // Padding1.x marks GL_ONE source blend, where alpha does not attenuate RGB.
-    float contribution = max(max(abs(output.color.r), abs(output.color.g)),
-                             abs(output.color.b));
-    contribution *= Padding1.x > 0.5 ? 1.0 : saturate(output.color.a);
-    bool visible = contribution > (1.0 / 4096.0) && input.position.w > 0.0;
+    // Keep the visible color and write depth only for contributing fragments.
+    bool visible = EffectLight(output.color) > (1.0 / 4096.0) && input.position.w > 0.0;
     output.linearDepth = visible ? input.position.w : 3.402823466e+38;
     // Signed inverse depth marks only genuinely covering engine-trail cores.
     // MIN blending selects the nearest core, ahead of ordinary translucent
     // positive-Z guides. Feather/tail fragments retain the old policy.
     if (visible && Padding1.y > 0.5 && output.color.a >= 0.95)
         output.linearDepth = -1000000.0 / input.position.w;
+    return output;
+}
+
+struct GlowGuideOutput
+{
+    float4 color : SV_Target0;
+    float linearDepth : SV_Target1;
+    float4 motion : SV_Target2;
+};
+
+GlowGuideOutput LegacyGlowMotionPS(PSInput input)
+{
+    EffectGuideOutput effect = LegacyEffectPS(input);
+    GlowGuideOutput output;
+    output.color = effect.color;
+    output.linearDepth = effect.linearDepth;
+    float weight = effect.linearDepth < 3.402823466e+38 ? saturate(EffectLight(effect.color)) : 0.0;
+    output.motion = float4(GlowMotionUv * weight, weight, 0.0);
     return output;
 }
 )";
@@ -1933,11 +1974,19 @@ void resourceBarrier(ID3D12GraphicsCommandList *list, ID3D12Resource *resource,
     list->ResourceBarrier(1, &barrier);
 }
 
-bool ensureEffectDepth(ID3D12Device *device, unsigned int width, unsigned int height)
+constexpr D3D12_RESOURCE_STATES effectGuideReadState =
+    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
+bool ensureEffectTarget(ID3D12Device *device, unsigned int width, unsigned int height,
+                        DXGI_FORMAT format, float empty, const wchar_t *name,
+                        ComPtr<ID3D12Resource> &target)
 {
-    if (r.effectDepth && r.effectDepthWidth == width && r.effectDepthHeight == height)
-        return true;
-    D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {DXGI_FORMAT_R32_FLOAT};
+    if (target)
+    {
+        const auto existing = target->GetDesc();
+        if (existing.Width == width && existing.Height == height) return true;
+    }
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {format};
     if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,
             &support, sizeof(support))) ||
         (support.Support1 & D3D12_FORMAT_SUPPORT1_BLENDABLE) == 0) return false;
@@ -1946,22 +1995,17 @@ bool ensureEffectDepth(ID3D12Device *device, unsigned int width, unsigned int he
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = width; desc.Height = height;
     desc.DepthOrArraySize = desc.MipLevels = 1;
-    desc.Format = DXGI_FORMAT_R32_FLOAT; desc.SampleDesc.Count = 1;
+    desc.Format = format; desc.SampleDesc.Count = 1;
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-    D3D12_CLEAR_VALUE clear = {}; clear.Format = desc.Format;
-    std::fill_n(clear.Color, 4, FLT_MAX);
-    const auto readState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
-        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    D3D12_CLEAR_VALUE clear = {}; clear.Format = format;
+    std::fill_n(clear.Color, 4, empty);
     ComPtr<ID3D12Resource> created;
     if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
-            &desc, readState, &clear, IID_PPV_ARGS(&created)))) return false;
-    // The caller has fenced this replay slot, but previous slots can still
-    // reference the old texture. Keep their resource and descriptors alive.
-    retainAcrossFlight(r.effectDepth);
-    r.effectDepth = std::move(created);
-    r.effectDepth->SetName(L"Frame generation native transparent FX linear depth");
-    r.effectDepthWidth = width; r.effectDepthHeight = height;
-    r.effectDepthState = readState;
+            &desc, effectGuideReadState, &clear, IID_PPV_ARGS(&created)))) return false;
+    // Previous slots may still reference the old texture.
+    retainAcrossFlight(target);
+    target = std::move(created);
+    target->SetName(name);
     return true;
 }
 
@@ -2148,7 +2192,8 @@ bool ensureTextureGpu(ID3D12Device *device, ID3D12GraphicsCommandList *list,
 }
 
 PipelineKey makePipelineKey(const RasterCommand &command, bool effectGuide = false, bool shadow = false,
-                            bool mission = false, bool instanced = false, bool indirect = false)
+                            bool mission = false, bool instanced = false, bool indirect = false,
+                            bool glowMotion = false)
 {
     uint64_t bits = 0;
     if(shadow){
@@ -2172,14 +2217,15 @@ PipelineKey makePipelineKey(const RasterCommand &command, bool effectGuide = fal
     bits |= static_cast<uint64_t>(mission && command.state.alphaTest ? 1u : 0u) << 3;
     bits |= static_cast<uint64_t>(instanced) << 60;
     bits |= static_cast<uint64_t>(indirect) << 61;
+    bits |= static_cast<uint64_t>(glowMotion) << 62;
     return {bits};
 }
 
 ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &command,
                                 bool effectGuide = false, bool shadow = false, bool mission = false,
-                                bool instanced = false, bool indirect = false)
+                                bool instanced = false, bool indirect = false, bool glowMotion = false)
 {
-    const PipelineKey key = makePipelineKey(command, effectGuide, shadow, mission, instanced, indirect);
+    const PipelineKey key = makePipelineKey(command, effectGuide, shadow, mission, instanced, indirect, glowMotion);
     auto found = r.pipelines.find(key);
     if (found != r.pipelines.end()) return found->second.Get();
 
@@ -2271,6 +2317,18 @@ ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &comm
         guideBlend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED;
     }
 
+    if (glowMotion)
+    {
+        desc.NumRenderTargets = 3;
+        desc.RTVFormats[2] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        auto &motionBlend = desc.BlendState.RenderTarget[2];
+        motionBlend.BlendEnable = TRUE;
+        motionBlend.SrcBlend = motionBlend.DestBlend = D3D12_BLEND_ONE;
+        motionBlend.SrcBlendAlpha = motionBlend.DestBlendAlpha = D3D12_BLEND_ONE;
+        motionBlend.BlendOp = motionBlend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        motionBlend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    }
+
     desc.DepthStencilState.DepthEnable = command.state.depthTest ? TRUE : FALSE;
     desc.DepthStencilState.DepthWriteMask = command.state.depthWrite ?
         D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
@@ -2291,7 +2349,7 @@ ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &comm
     const auto &vs = shadow ? MissionShadowVS : indirect ? LegacyShipIndirectVS :
         instanced ? LegacyShipInstanceVS : LegacyVS;
     const auto &ps = shadow ? MissionShadowPS : mission ? (missionAlpha ? LitCutoutPS : LitOpaquePS) :
-        effectGuide ? LegacyEffectPS : LegacyPS;
+        glowMotion ? LegacyGlowMotionPS : effectGuide ? LegacyEffectPS : LegacyPS;
     const bool needsPixelShader = !shadow || cutout;
     const HRESULT result = hwmodern::tryShaderModels(device, [&](hwmodern::ShaderModel model) {
         if (model == hwmodern::ShaderModel::Compatibility)
@@ -2306,10 +2364,11 @@ ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &comm
             }
             desc.VS = hwmodern::shaderBytecode(vertex.Get());
             auto &pixel = shadow ? r.missionShadowPS : mission ? r.missionPixelShaders[missionAlpha] :
-                effectGuide ? r.effectGuidePixelShader : r.legacyPixelShader;
+                glowMotion ? r.glowMotionPixelShader : effectGuide ? r.effectGuidePixelShader : r.legacyPixelShader;
             if (needsPixelShader && !pixel)
             {
-                const char *entry = shadow ? "MissionShadowPS" : effectGuide ? "LegacyEffectPS" : "LegacyPS";
+                const char *entry = shadow ? "MissionShadowPS" : glowMotion ? "LegacyGlowMotionPS" :
+                    effectGuide ? "LegacyEffectPS" : "LegacyPS";
                 if (!compile(entry, "ps_5_0", pixel, mission && !shadow, missionAlpha != 0)) return E_FAIL;
                 if (!shadow && !mission && !effectGuide) ++r.legacyShaderCompilations;
             }
@@ -2466,8 +2525,9 @@ struct DrawConstants
     uint32_t gpuFixedFunctionEnabled;
     float engineBlend;
     float padding1[2];
+    float glowMotionUv[2];
 };
-static_assert(sizeof(DrawConstants) == 64, "legacy draw constant size");
+static_assert(sizeof(DrawConstants) == 72, "legacy draw constant size");
 
 struct RasterReplayBindingStats { unsigned issued=0, suppressed=0; };
 RasterReplayBindingStats rasterReplayLastBindings;
@@ -2500,7 +2560,7 @@ struct RasterReplayBindings {
     void setViewport(const D3D12_VIEWPORT& next){if(changed(2u,viewport,next))list->RSSetViewports(1,&next);}
     void setScissor(const D3D12_RECT& next){if(changed(4u,scissor,next))list->RSSetScissorRects(1,&next);}
     void setTable(unsigned root,D3D12_GPU_DESCRIPTOR_HANDLE next){if(changed(1u<<(3+root),tables[root],next))list->SetGraphicsRootDescriptorTable(root,next);}
-    void setConstants(const DrawConstants& next){if(changed(1u<<8,constants,next))list->SetGraphicsRoot32BitConstants(2,16,&next,0);}
+    void setConstants(const DrawConstants& next){if(changed(1u<<8,constants,next))list->SetGraphicsRoot32BitConstants(2,sizeof(DrawConstants)/4,&next,0);}
     void setFixedState(D3D12_GPU_VIRTUAL_ADDRESS next){if(changed(1u<<9,fixedState,next))list->SetGraphicsRootConstantBufferView(3,next);}
     void setSelection(const std::array<unsigned,2>& next){if(changed(1u<<10,selection,next))list->SetGraphicsRoot32BitConstants(8,2,next.data(),0);}
     void setTopology(D3D12_PRIMITIVE_TOPOLOGY next){if(changed(1u<<11,topology,next))list->IASetPrimitiveTopology(next);}
@@ -2550,7 +2610,7 @@ bool initialize(ID3D12Device *device, unsigned int width, unsigned int height)
        four times before ExecuteCommandLists. */
     // The last three descriptors are optional FX-depth RTVs, one per fenced
     // slot. No FX resource or second-target pipeline exists until FG needs it.
-    one.NumDescriptors = kFrameSlots * 5u;
+    one.NumDescriptors = kFrameSlots * 6u;
     one.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     if (FAILED(device->CreateDescriptorHeap(&one, IID_PPV_ARGS(r.rtvHeap.GetAddressOf())))) return false;
     r.rtvStride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -2576,7 +2636,7 @@ bool initialize(ID3D12Device *device, unsigned int width, unsigned int height)
     params[1].DescriptorTable.pDescriptorRanges = &ranges[1];
     params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    params[2].Constants.Num32BitValues = 16;
+    params[2].Constants.Num32BitValues = sizeof(DrawConstants) / 4;
     params[2].Constants.ShaderRegister = 0;
     params[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -2716,6 +2776,7 @@ bool resize(ID3D12Device *device, unsigned int width, unsigned int height)
 void beginFrame(unsigned int frameSlot)
 {
     r.effectDepthReady = false;
+    r.glowMotionReady = false;
     r.activeSlot = frameSlot % kFrameSlots;
     r.rtvCursor = r.activeSlot * 4u;
     releaseFrameResources(r.activeSlot);
@@ -2771,9 +2832,11 @@ bool renderFrameSnapshots(ID3D12Device *device,
 #endif
     finalCommandCount = std::min(finalCommandCount, gCommands.size());
     r.effectDepthReady = false;
+    r.glowMotionReady = false;
     const size_t worldEnd = std::min(gSnapshots[HW_LEGACY_RASTER_WORLD], finalCommandCount);
     bool captureEffects = gFrameGenerationGuidesEnabled && worldEnd != 0 && !r.effectDepthFailed;
-    if (captureEffects && !ensureEffectDepth(device, width, height))
+    if (captureEffects && !ensureEffectTarget(device, width, height, DXGI_FORMAT_R32_FLOAT,
+            FLT_MAX, L"Frame generation native transparent FX linear depth", r.effectDepth))
     {
         captureEffects = false;
         r.effectDepthFailed = true;
@@ -2785,7 +2848,14 @@ bool renderFrameSnapshots(ID3D12Device *device,
     {
         retainAcrossFlight(r.effectDepth);
         r.effectDepth.Reset();
-        r.effectDepthWidth = r.effectDepthHeight = 0;
+    }
+    const bool captureGlow = captureEffects && gGlowMotionRecorded &&
+        ensureEffectTarget(device, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, 0.0f,
+            L"Frame generation engine glow motion", r.glowMotion);
+    if (!gTrackEngineGlow && r.glowMotion)
+    {
+        retainAcrossFlight(r.glowMotion);
+        r.glowMotion.Reset();
     }
 
     resourceBarrier(list, finalTarget, finalBeforeState,
@@ -2805,25 +2875,34 @@ bool renderFrameSnapshots(ID3D12Device *device,
     list->ClearRenderTargetView(rtv, black, 0, nullptr);
     list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
-    D3D12_CPU_DESCRIPTOR_HANDLE effectRtv = {};
-    bool effectTargetBound = false, effectPipelinesReady = true;
+    D3D12_CPU_DESCRIPTOR_HANDLE effectRtv = {}, glowRtv = {};
+    unsigned int targetCount = 1;
+    bool effectPipelinesReady = true, glowPipelinesReady = true;
     const float noEffect[4] = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
     if (captureEffects)
     {
-        resourceBarrier(list, r.effectDepth.Get(), r.effectDepthState,
+        resourceBarrier(list, r.effectDepth.Get(), effectGuideReadState,
             D3D12_RESOURCE_STATE_RENDER_TARGET);
-        r.effectDepthState = D3D12_RESOURCE_STATE_RENDER_TARGET;
         effectRtv = r.rtvHeap->GetCPUDescriptorHandleForHeapStart();
         effectRtv.ptr += static_cast<SIZE_T>(kFrameSlots * 4u + r.activeSlot) * r.rtvStride;
         device->CreateRenderTargetView(r.effectDepth.Get(), nullptr, effectRtv);
         list->ClearRenderTargetView(effectRtv, noEffect, 0, nullptr);
     }
-    auto bindEffectTarget = [&](bool enabled)
+    if (captureGlow)
     {
-        if (enabled == effectTargetBound) return;
-        const D3D12_CPU_DESCRIPTOR_HANDLE targets[] = {rtv, effectRtv};
-        list->OMSetRenderTargets(enabled ? 2u : 1u, targets, FALSE, &dsv);
-        effectTargetBound = enabled;
+        resourceBarrier(list, r.glowMotion.Get(), effectGuideReadState,
+            D3D12_RESOURCE_STATE_RENDER_TARGET);
+        glowRtv = r.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+        glowRtv.ptr += static_cast<SIZE_T>(kFrameSlots * 5u + r.activeSlot) * r.rtvStride;
+        device->CreateRenderTargetView(r.glowMotion.Get(), nullptr, glowRtv);
+        list->ClearRenderTargetView(glowRtv, black, 0, nullptr);
+    }
+    auto bindRasterTargets = [&](unsigned int count)
+    {
+        if (count == targetCount) return;
+        const D3D12_CPU_DESCRIPTOR_HANDLE targets[] = {rtv, effectRtv, glowRtv};
+        list->OMSetRenderTargets(count, targets, FALSE, &dsv);
+        targetCount = count;
     };
 
     ID3D12DescriptorHeap *heaps[] = {r.srvHeap.Get(), r.samplerHeap.Get()};
@@ -2963,7 +3042,7 @@ bool renderFrameSnapshots(ID3D12Device *device,
                         D3D12_RESOURCE_STATE_COPY_SOURCE,
                         D3D12_RESOURCE_STATE_RENDER_TARGET);
         list->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
-        effectTargetBound = false;
+        targetCount = 1;
     };
 
     copySnapshotsAt(0);
@@ -2978,7 +3057,7 @@ bool renderFrameSnapshots(ID3D12Device *device,
         const RasterCommand &command = gCommands[index];
         // Custom sky/background PSOs and UI use their original single target.
         if (command.type != RasterCommand::Draw) {
-            bindEffectTarget(false);
+            bindRasterTargets(1);
             replayBindings.invalidate();
         }
         if (command.type == RasterCommand::Clear)
@@ -2999,7 +3078,10 @@ bool renderFrameSnapshots(ID3D12Device *device,
                     command.clearDepth, 0, 1, &rect);
             if (captureEffects && index < worldEnd &&
                 (command.clearMask & (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)))
+            {
                 list->ClearRenderTargetView(effectRtv, noEffect, 1, &rect);
+                if (captureGlow) list->ClearRenderTargetView(glowRtv, black, 1, &rect);
+            }
         }
         else if (command.type == RasterCommand::BackgroundMesh)
         {
@@ -3052,10 +3134,18 @@ bool renderFrameSnapshots(ID3D12Device *device,
         {
             bool effectGuide = captureEffects && !r.effectDepthFailed && isEffectGuideDraw(command, index, worldEnd);
             const bool missionDraw = missionLightingEnabled && missionCaster(command);
+            bool glowGuide = effectGuide && !missionDraw && captureGlow &&
+                glowPipelinesReady && command.glowMotionValid;
             const bool indirect = preparedShips.indirect && shipBatch && shipBatch->indirectPipeline;
             ID3D12PipelineState *pso = indirect ? shipBatch->indirectPipeline :
                 shipBatch && shipBatch->instanceCount ? shipBatch->pipeline :
-                pipelineFor(device, command, effectGuide, false, missionDraw);
+                pipelineFor(device, command, effectGuide, false, missionDraw, false, false, glowGuide);
+            if (!pso && glowGuide)
+            {
+                glowPipelinesReady = false;
+                glowGuide = false;
+                pso = pipelineFor(device, command, effectGuide, false, missionDraw);
+            }
             if (!pso && effectGuide)
             {
                 // Optional guidance must never prevent an ordinary color draw.
@@ -3066,7 +3156,7 @@ bool renderFrameSnapshots(ID3D12Device *device,
             }
             if (pso)
             {
-                bindEffectTarget(effectGuide);
+                bindRasterTargets(glowGuide ? 3u : effectGuide ? 2u : 1u);
                 replayBindings.setPipeline(pso);
 
                 D3D12_VIEWPORT viewport = {};
@@ -3122,6 +3212,7 @@ bool renderFrameSnapshots(ID3D12Device *device,
                     if(missionDraw)replayBindings.setSelection(missionSelections[index]);
                     constants.padding1[0] = command.state.blendSrc == GL_ONE ? 1.0f : 0.0f;
                     constants.padding1[1] = command.engineTrail ? 1.0f : 0.0f;
+                    std::copy_n(command.glowMotion, 2, constants.glowMotionUv);
                     std::memcpy(constants.fogColor, command.state.fogColor, sizeof(constants.fogColor));
                     constants.gpuFixedFunctionEnabled =
                         command.gpuFixedFunctionEnabled;
@@ -3216,12 +3307,14 @@ bool renderFrameSnapshots(ID3D12Device *device,
     copySnapshotsAt(finalCommandCount);
     if (captureEffects)
     {
-        bindEffectTarget(false);
-        const auto readState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
-            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        resourceBarrier(list, r.effectDepth.Get(), r.effectDepthState, readState);
-        r.effectDepthState = readState;
+        bindRasterTargets(1);
+        resourceBarrier(list, r.effectDepth.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, effectGuideReadState);
         r.effectDepthReady = effectPipelinesReady;
+        if (captureGlow)
+        {
+            resourceBarrier(list, r.glowMotion.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, effectGuideReadState);
+            r.glowMotionReady = effectPipelinesReady && glowPipelinesReady;
+        }
     }
     resourceBarrier(list, finalTarget,
                     D3D12_RESOURCE_STATE_RENDER_TARGET, finalAfterState);
@@ -3328,16 +3421,27 @@ ID3D12Resource *depthResource()
     return r.depth.Get();
 }
 
-void setFrameGenerationGuidesEnabled(bool enabled)
+void setFrameGenerationGuidesEnabled(bool enabled, bool trackEngineGlow)
 {
     if (enabled && !gFrameGenerationGuidesEnabled) r.effectDepthFailed = false;
     gFrameGenerationGuidesEnabled = enabled;
+    gTrackEngineGlow = enabled && trackEngineGlow;
+    if (!gTrackEngineGlow)
+    {
+        gGlowAnchors.clear();
+        r.glowMotionReady = false;
+    }
     if (!enabled) r.effectDepthReady = false;
 }
 
 ID3D12Resource *frameGenerationEffectDepthResource()
 {
     return gFrameGenerationGuidesEnabled && r.effectDepthReady ? r.effectDepth.Get() : nullptr;
+}
+
+ID3D12Resource *frameGenerationGlowMotionResource()
+{
+    return gTrackEngineGlow && r.glowMotionReady ? r.glowMotion.Get() : nullptr;
 }
 
 bool frameGenerationEffectDepthFailed()
@@ -3591,6 +3695,23 @@ extern "C" void hwglResetAll(void)
 
 extern "C" void hwglBeginFrame(unsigned int width, unsigned int height, unsigned int frameSlot)
 {
+    gGlowMotionValid = gGlowMotionRecorded = false;
+    if (gTrackEngineGlow)
+    {
+        ++gGlowFrame;
+        if (gFrameWidth != width || gFrameHeight != height)
+            gGlowAnchors.clear();
+        if (gGlowFrame % 120 == 0)
+        {
+            for (auto anchor = gGlowAnchors.begin(); anchor != gGlowAnchors.end();)
+            {
+                if (anchor->second.frame + 1 < gGlowFrame)
+                    anchor = gGlowAnchors.erase(anchor);
+                else
+                    ++anchor;
+            }
+        }
+    }
     gFrameWidth = std::max(1u, width);
     gFrameHeight = std::max(1u, height);
     gFrameSlot = frameSlot % kFrameSlots;
@@ -3914,6 +4035,34 @@ extern "C" void hwglEndFrame(void)
 }
 
 extern "C" void hwglAlphaFunc(GLenum func, GLclampf ref) { g.draw.alphaFunc = func; g.draw.alphaRef = ref; }
+extern "C" int hwglTracksEngineGlow(void)
+{
+    return gFrameRecording && gTrackEngineGlow;
+}
+
+extern "C" void hwglTrackEngineGlow(unsigned long long owner, unsigned int nozzle)
+{
+    gGlowMotionValid = false;
+    if (!owner || !hwglTracksEngineGlow()) return;
+    const auto eye = transform(g.modelview, 0.0f, 0.0f, 0.0f, 1.0f);
+    const auto clip = transform(g.projection, eye[0], eye[1], eye[2], eye[3]);
+    if (clip[3] <= 0.05f) return;
+    const std::array<float, 2> uv = {0.5f + clip[0] / clip[3] * 0.5f,
+                                     0.5f - clip[1] / clip[3] * 0.5f};
+    if (!std::isfinite(uv[0]) || !std::isfinite(uv[1])) return;
+    GlowAnchorHistory &anchor = gGlowAnchors[(owner << 8) | (nozzle & 255u)];
+    if (anchor.frame != gGlowFrame)
+    {
+        anchor.motion = {anchor.uv[0] - uv[0], anchor.uv[1] - uv[1]};
+        anchor.motionValid = anchor.frame != 0 && anchor.frame + 1 == gGlowFrame &&
+            std::abs(anchor.motion[0]) < 1.0f && std::abs(anchor.motion[1]) < 1.0f;
+        anchor.uv = uv;
+        anchor.frame = gGlowFrame;
+    }
+    gGlowMotionValid = anchor.motionValid;
+    gGlowMotion = anchor.motion;
+}
+
 extern "C" void hwglEngineGlow(float red,float green,float blue,float alpha,float exponent)
 {
     g.engineGlowColor[0]=red;g.engineGlowColor[1]=green;

@@ -66,7 +66,7 @@ void rmPcmStreamReset(void)
     SDL_UnlockAudio();
     for (i=0;i<SOUND_MAX_STREAM_BUFFERS+RM_PCM_EFFECT_CLIPS;++i) SDL_free(old[i]);
 }
-int rmPcmStreamPlay(int handle, const char *resource, float volume, int bus)
+static int playStream(int handle, const char *resource, float volume, int bus, int looping)
 {
     SDL_AudioCVT cvt;
     void *old;
@@ -79,11 +79,21 @@ int rmPcmStreamPlay(int handle, const char *resource, float volume, int bus)
     memset(s,0,sizeof(*s));
     s->owned=1; s->handle=handle; s->bus=bus; s->allocation=cvt.buf;
     s->state.samples=(const int16_t *)cvt.buf; s->state.frames=(size_t)cvt.len_cvt/4;
+    s->state.looping = looping;
     hwPcmFade(&s->state,volume,0,0);
     SDL_UnlockAudio();
     SDL_free(old);
     return 1;
 }
+int rmPcmStreamPlay(int handle, const char *resource, float volume, int bus)
+{
+    return playStream(handle, resource, volume, bus, 0);
+}
+int rmPcmStreamPlayLoop(int handle, const char *resource, float volume, int bus)
+{
+    return playStream(handle, resource, volume, bus, 1);
+}
+
 static int loadPcm(const char *resource,SDL_AudioCVT *output)
 {
     SDL_AudioSpec spec;

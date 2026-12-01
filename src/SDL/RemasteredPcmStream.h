@@ -2,6 +2,7 @@
 #define OPENHW_REMASTERED_PCM_STREAM_H
 /* Main-thread commands; legacy stream handles remain stable. */
 int rmPcmStreamPlay(int handle, const char *resource, float volume, int bus);
+int rmPcmStreamPlayLoop(int handle, const char *resource, float volume, int bus);
 void rmPcmStreamRelease(int handle);
 int rmPcmStreamQuery(int handle, int query); /* -1 = not owned; 0 over, 1 fading, 2 volume */
 int rmPcmStreamVolume(int handle, int volume, float seconds);

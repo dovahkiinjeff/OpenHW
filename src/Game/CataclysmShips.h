@@ -4,6 +4,8 @@
 #include "ConsMgr.h"
 bool32 cataShipIsCoreComponent(ShipType type);
 sdword cataShipOriginalID(const Ship *ship);
+#define CATA_BULLET_WEAPON_TAG 0xCA70u
+real32 cataShipApplyArmourToBullet(const SpaceObjRotImpTarg *target, const Bullet *bullet);
 void cataShipSetGatePartner(Ship *ship,Ship *partner);
 Ship *cataShipGatePartner(Ship *ship);
 void cataShipConfigureCombat(ShipStaticInfo *info);

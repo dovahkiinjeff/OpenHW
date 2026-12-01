@@ -2806,11 +2806,23 @@ float4 PresentPS(VertexOutput input) : SV_Target
                 uint width,height;
                 WorldFrame.GetDimensions(width,height);
                 float2 texel = 1.0/float2(max(1u,width),max(1u,height));
+                // The legacy BTG dome has opaque color alpha. The raster
+                // depth buffer distinguishes the sky from actual geometry.
+                uint2 depthSize = uint2(0u, 0u);
+                if ((GodRaySourceExternal & 8u) != 0u)
+                    SceneDepth.GetDimensions(depthSize.x, depthSize.y);
                 [unroll] for (int y=-1;y<=1;++y)
                 [unroll] for (int x=-1;x<=1;++x)
                 {
                     float2 p=GodRayCenter+float2(x,y)*texel*2.0;
-                    float covered=WorldFrame.SampleLevel(SourceSampler,p,0).a;
+                    float covered;
+                    if (all(depthSize > 0u))
+                    {
+                        uint2 pixel = min(uint2(saturate(p) * float2(depthSize)), depthSize - 1u);
+                        covered = SceneDepth.Load(int3(pixel, 0)) < 0.99990 ? 1.0 : 0.0;
+                    }
+                    else
+                        covered = WorldFrame.SampleLevel(SourceSampler,p,0).a;
                     if (RayOverlayEnabled != 0u)
                         covered=max(covered,RayLighting.SampleLevel(SourceSampler,
                             float2(p.x,1.0-p.y),0).a>=0.0 ? 1.0:0.0);
@@ -4088,7 +4100,7 @@ void transition(ID3D12GraphicsCommandList *commands, ID3D12Resource *resource,
 void prepareVolumetricDustFrame(PresenterConstants &constants)
 {
     constants.godRays = requestedGodRays > 0.0f ? missionGodRayStrength : 0.0f;
-    constants.godRaySourceExternal = (constants.godRaySourceExternal & 3u) | missionGodRayTint |
+    constants.godRaySourceExternal = (constants.godRaySourceExternal & 11u) | missionGodRayTint |
         (static_cast<unsigned int>(requestedGodRayQuality) << 6u);
     if (atmosphereCacheEnabled()) constants.godRaySourceExternal |= 16u;
     const bool atmosphereRequested = requestedGodRays > 0.0001f && dustMissionSunValid;
@@ -7233,7 +7245,9 @@ if (benchmark.recording && frame.benchmarkCaptureId == benchmark.id)
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
     // The same native coverage guide also keeps exhaust self-lit over DXR
     // hull lighting when interpolation is disabled.
-    hwlegacyd3d12::setFrameGenerationGuidesEnabled(presenter.frameGenerationGuidesNeeded || raytracingRequested);
+    hwlegacyd3d12::setFrameGenerationGuidesEnabled(
+        presenter.frameGenerationGuidesNeeded || raytracingRequested,
+        presenter.frameGenerationGuidesNeeded);
 #endif
     hwmodern::dlaaFrameGenerationBeginFrame(presenter.frameCount + 1);
 #endif
@@ -9010,6 +9024,7 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
             constants.godRaySourceColor[channel] = dustMissionSunColor[channel];
     constants.bloom = requestedBloom;
     if (requestedLensFlares) constants.godRaySourceExternal |= 2u;
+    if (presenter.nativeRasterDepthSampleReady) constants.godRaySourceExternal |= 8u;
     /* Upload/editor-pack dust only when the final presenter will actually
        raymarch it. With Streamline active the complete dust result already
        lives in the reconstructed HUD-less scene, so repeating CPU volume/light
@@ -9084,10 +9099,11 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
                     guideCamera.verticalFovRadians=hwmodern::raytracingFieldOfViewDegrees()*.01745329252f;
                     guideCamera.aspect=hwmodern::raytracingAspectRatio();
                     guideCamera.frameId=presenter.frameCount+1;
-                    ID3D12Resource *nativeEffectDepth=nullptr;
+                    ID3D12Resource *nativeEffectDepth=nullptr, *nativeGlowMotion=nullptr;
                     bool nativeEffectDepthFailed=false;
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
                     nativeEffectDepth=hwlegacyd3d12::frameGenerationEffectDepthResource();
+                    nativeGlowMotion=hwlegacyd3d12::frameGenerationGlowMotionResource();
                     nativeEffectDepthFailed=hwlegacyd3d12::frameGenerationEffectDepthFailed();
 #endif
                     auto *cloudEffectDepth=presenter.cloudFrameGenerationGuideValidThisFrame
@@ -9099,7 +9115,8 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
                     const bool effectGuidesReady=cameraValid && !nativeEffectDepthFailed &&
                         hwmodern::fgEffectGuidesPrepare(presenter.commandList.Get(),presenter.device.Get(),
                             presenter.activeFrameIndex,depth,motion,nativeEffectDepth,nullptr,
-                            guideCamera,hwmodern::raytracingHistoryReset() || streamlineCameraReset);
+                            guideCamera,hwmodern::raytracingHistoryReset() || streamlineCameraReset,
+                            nativeGlowMotion);
                     if (effectGuidesReady) {
                         float focusDistance = 0.0f;
                         if (presenter.godRayFocusValid) {

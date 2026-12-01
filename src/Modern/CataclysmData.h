@@ -14,6 +14,8 @@ const void *hwCataDataView(const char *name,int *size);
 /* Engine-facing text view; raw owned definitions remain available above. */
 const void *hwCataCompatibleShipView(const char *name,int *size);
 float hwCataWeaponDamage(unsigned weaponClass,unsigned armorClass);
+int hwCataShipArmourInfo(unsigned originalShip, unsigned *base, unsigned *maximum);
+float hwCataArmourUpgradeTime(unsigned armourLevel);
 const char *hwCataOriginalText(unsigned originalDataAddress);
 const void *hwCataOriginalExecutableView(size_t *size);
 const char *hwCataLocalizedText(unsigned originalTableAddress,unsigned language);

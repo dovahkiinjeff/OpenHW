@@ -103,10 +103,15 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
     real32 tempEQ[SOUND_EQ_SIZE];
 	sdword eventflag;
     ShipClass shipclass;
+    bool32 cataclysmAudio = soundEventUsesCataclysm();
 
 
     soundEventSelectGameBanks();
-    if(soundEventUsesCataclysm() && object && !soundEventWorldAudioAllowed() &&
+    // Cataclysm's spatial hyperspace sounds are owned by the slice-phase mixer.
+    if (cataclysmAudio && (event == Ship_Hyperdrive || event == Ship_HyperdriveOff ||
+                          event == Ship_SinglePlayerHyperspace))
+        return handle;
+    if(cataclysmAudio && object && !soundEventWorldAudioAllowed() &&
        ((event&SFX_Flag_Mask)==ShipCmn_Flag || (event&SFX_Flag_Mask)==Gun_Flag))return handle;
     if (!enableSFX)
     {

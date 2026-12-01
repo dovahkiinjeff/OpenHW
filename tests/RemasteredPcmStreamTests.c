@@ -94,7 +94,34 @@ int main(int argc,char **argv)
         CHECK(rmPcmEffectPrecache("fixture")!=clip);
         rmPcmStreamReset();busGain=1;
     }
-    if(argc>2 && !strcmp(argv[1],"--effect")){
+    {
+        short loop[10] = {0};
+        CHECK(rmPcmStreamPlayLoop(256, "fixture", 1, HW_AUDIO_MUSIC));
+        rmPcmStreamMix(loop, sizeof(loop));
+        CHECK(loop[8] == 10000 && loop[9] == -10000 && rmPcmStreamQuery(256, 0) == 0);
+        CHECK(rmPcmStreamVolume(256, SOUND_VOL_AUTOSTOP, 0));
+        CHECK(rmPcmStreamQuery(256, 0) == 1);
+        rmPcmStreamRelease(256);
+    }
+    if (argc > 2 && !strcmp(argv[1], "--menu"))
+    {
+        short block[1024];
+        int i, heard = 0;
+        CHECK(rmPcmStreamPlayLoop(256, argv[2], 1, HW_AUDIO_MUSIC));
+        for (unsigned frame = 0; frame < 44100u * 100u; frame += 512u)
+        {
+            memset(block, 0, sizeof(block));
+            rmPcmStreamMix(block, sizeof(block));
+            for (i = 0; i < 1024; ++i) heard |= block[i] != 0;
+        }
+        CHECK(heard && rmPcmStreamQuery(256, 0) == 0);
+        CHECK(rmPcmStreamVolume(256, SOUND_VOL_AUTOSTOP, .001f));
+        rmPcmStreamMix(block, sizeof(block));
+        CHECK(rmPcmStreamQuery(256, 0) == 1);
+        puts("Supplied Cataclysm theme decoded, mixed, looped and stopped.");
+        ++count;
+    }
+    else if(argc>2 && !strcmp(argv[1],"--effect")){
         int clip=rmPcmEffectPrecache(argv[2]),voice,nonzero=0,frames=0,i;
         CHECK(clip>0);voice=rmPcmEffectPlay(clip,1,0);CHECK(voice>0);
         while(rmPcmEffectActive(voice) && frames<44100*60){

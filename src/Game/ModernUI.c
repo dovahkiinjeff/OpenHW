@@ -340,6 +340,8 @@ typedef enum ModernUIArtKind
     MUI_ART_CATA_STRIKECRAFT,
     MUI_ART_CATA_PATROLCRAFT,
     MUI_ART_CATA_KUUN_LAN,
+    MUI_ART_HWC_GALAXY,
+    MUI_ART_BEAST_EMBLEM,
     MUI_ART_COUNT
 } ModernUIArtKind;
 
@@ -353,6 +355,11 @@ static ModernUILightingState muiLighting;
 static ModernUICommandState muiCommand;
 static sdword muiMainSelection;
 static sdword muiMainSettingsSelection;
+static bool32 muiMainThemeFocused;
+static bool32 muiMainThemeOpen;
+static bool32 muiMainThemePressed;
+static bool32 muiBeastEmblemPressed;
+static udword muiMainThemeChoice;
 static real32 muiMainSettingsExpansion;
 static udword muiMainSettingsLastTick;
 static bool32 muiMainSettingsKeyboardOpen;
@@ -393,21 +400,55 @@ static const char *muiArtworkFiles[MUI_ART_COUNT] = {
     "concept_drone.png",
     "concept_bentusi_study.png", "concept_galactic_plan.png", "concept_new_dock.png", "concept_galactic_route.png", "concept_hangar_sketch.png", "concept_repair_study.png", "concept_frigate_grey.png", "concept_carrier_study.png", "concept_battle_study.png", "concept_taiidan_blue.png", "concept_bentusi_lights.png", "concept_chamber.png", "concept_taiidan_dark.png", "concept_mothership_flight.png", "concept_strike_study.png",
     "cata_title.png", "cata_beast_ship.png", "cata_beast_sphere.png",
-    "cata_strikecraft.png", "cata_patrolcraft.png", "cata_kuun_lan.png"
+    "cata_strikecraft.png", "cata_patrolcraft.png", "cata_kuun_lan.png",
+    "cata_menu_backdrop.png", "cata_beast_emblem.png"
 };
 
-static const color muiInk = colRGB(7, 12, 17);
-static const color muiSurface = colRGBA(15, 25, 32, 238);
-static const color muiSurfaceRaised = colRGBA(24, 36, 43, 244);
-static const color muiLine = colRGB(86, 111, 120);
-static const color muiLineSoft = colRGBA(72, 94, 102, 118);
-static const color muiPaper = colRGB(225, 222, 206);
-static const color muiMuted = colRGB(143, 157, 157);
-static const color muiSignal = colRGB(222, 162, 62);
-static const color muiSignalSoft = colRGBA(222, 162, 62, 42);
-static const color muiCool = colRGB(105, 184, 196);
-static const color muiDisabled = colRGB(74, 82, 84);
-static const color muiDanger = colRGB(190, 82, 68);
+enum { MUI_THEME_HW1, MUI_THEME_HWC, MUI_THEME_COUNT };
+udword modernUIMenuTheme = MUI_THEME_HW1;
+
+bool32 modernUICataclysmMenuSelected(void)
+{
+    return modernUIMenuTheme == MUI_THEME_HWC;
+}
+
+typedef struct
+{
+    color ink, surface, surfaceRaised, line, lineSoft, paper, muted;
+    color signal, signalSoft, secondary, disabled, danger;
+} ModernUIPalette;
+
+static const ModernUIPalette muiHw1Palette = {
+    colRGB(7, 12, 17), colRGBA(15, 25, 32, 238), colRGBA(24, 36, 43, 244),
+    colRGB(86, 111, 120), colRGBA(72, 94, 102, 118), colRGB(225, 222, 206),
+    colRGB(143, 157, 157), colRGB(222, 162, 62), colRGBA(222, 162, 62, 42),
+    colRGB(105, 184, 196), colRGB(74, 82, 84), colRGB(190, 82, 68)
+};
+static const ModernUIPalette muiHwcPalette = {
+    colRGB(15, 6, 10), colRGBA(36, 13, 19, 238), colRGBA(60, 22, 28, 244),
+    colRGB(157, 63, 71), colRGBA(140, 57, 69, 148), colRGB(251, 228, 218),
+    colRGB(199, 149, 149), colRGB(248, 103, 105), colRGBA(218, 37, 49, 68),
+    colRGB(245, 152, 145), colRGB(135, 84, 89), colRGB(245, 104, 79)
+};
+static const ModernUIPalette *muiPalette = &muiHw1Palette;
+
+#define muiInk           (muiPalette->ink)
+#define muiSurface       (muiPalette->surface)
+#define muiSurfaceRaised (muiPalette->surfaceRaised)
+#define muiLine          (muiPalette->line)
+#define muiLineSoft      (muiPalette->lineSoft)
+#define muiPaper         (muiPalette->paper)
+#define muiMuted         (muiPalette->muted)
+#define muiSignal        (muiPalette->signal)
+#define muiSignalSoft    (muiPalette->signalSoft)
+#define muiCool          (muiPalette->secondary)
+#define muiDisabled      (muiPalette->disabled)
+#define muiDanger        (muiPalette->danger)
+
+static bool32 muiBeastMenu(void)
+{
+    return muiPalette == &muiHwcPalette;
+}
 
 static void muiDrawButtonRect(const rectangle *rect, const char *label,
                               bool32 primary, bool32 hovered);
@@ -422,10 +463,10 @@ void modernUIApplyPalette(void)
     FEC_ListItemInactive = muiDisabled;
     FEC_ListItemInvalid = colRGB(151, 83, 70);
     FEC_Background = muiInk;
-    TB_SelectedColor = muiPaper;
-    TB_HyperspaceColor = muiSignal;
-    TB_CompleteColor = muiCool;
-    TB_IncompleteColor = muiMuted;
+    TB_SelectedColor = muiHw1Palette.paper;
+    TB_HyperspaceColor = muiHw1Palette.signal;
+    TB_CompleteColor = muiHw1Palette.secondary;
+    TB_IncompleteColor = muiHw1Palette.muted;
 }
 
 static sdword muiClamp(sdword value, sdword low, sdword high)
@@ -495,6 +536,15 @@ static rectangle muiRect(sdword x0, sdword y0, sdword x1, sdword y1)
 static void muiFill(const rectangle *rect, color c)
 {
     rectangle copy = *rect;
+    /* Match the custom menus' fixed cool panel and shadow colors to the
+       active chrome. Keep brighter colors such as swatches intact. */
+    if (muiBeastMenu() && colBlue(c) > colRed(c) &&
+        colBlue(c) >= colGreen(c) && colBlue(c) <= 65)
+    {
+        c = colRGBA(colBlue(c) + colRed(c) / 2,
+                    colGreen(c) / 2, (colBlue(c) + colGreen(c)) / 3,
+                    colAlpha(c));
+    }
     if (colAlpha(c) < 255)
     {
         primRectTranslucent2(&copy, c);
@@ -704,6 +754,53 @@ static bool32 muiInGameScreen(const char *name)
         if (muiNameIs(name, screens[index])) return TRUE;
     }
     return FALSE;
+}
+
+static bool32 muiEscapeThemeScreen(const char *name)
+{
+    static const char *const screens[] = {
+        "Video", "Load_game", "Save_game", "Quit_game", "Quit_game2",
+        "OverwriteGamePopup", "InGameEqualizer", "InGameVideo_Explanation"
+    };
+    size_t index;
+    if (muiNameStartsWith(name, "In_Game_")) return TRUE;
+    if (muiInGameScreen(name) &&
+        !muiNameIs(name, "SP_Game_Over") && !muiNameIs(name, "Player_Drop"))
+        return TRUE;
+    for (index = 0; index < sizeof(screens) / sizeof(screens[0]); ++index)
+        if (muiNameIs(name, screens[index])) return TRUE;
+    return FALSE;
+}
+
+static bool32 muiMenuRegion(regionhandle region)
+{
+    /* Some ESC pages replace their parent. Popups also inherit the owning
+       menu's palette. A HUD or gameplay branch never borrows that palette. */
+    for (; region != NULL; region = region->parent)
+    {
+        sdword index;
+        for (index = feStackIndex; index > 0; --index)
+        {
+            const fescreen *screen = feStack[index].screen;
+            if (screen == NULL || feStack[index].baseRegion != region) continue;
+            if (muiGameplayScreen(screen->name)) return FALSE;
+            if (!gameIsRunning || muiEscapeThemeScreen(screen->name)) return TRUE;
+            break;
+        }
+    }
+    return FALSE;
+}
+
+void modernUISetDrawRegion(regionhandle region)
+{
+    const ModernUIPalette *palette =
+        modernUICataclysmMenuSelected() && muiMenuRegion(region)
+        ? &muiHwcPalette : &muiHw1Palette;
+    if (palette != muiPalette)
+    {
+        muiPalette = palette;
+        modernUIApplyPalette();
+    }
 }
 
 #include "MultiplayerMenuLayout.inc"
@@ -929,6 +1026,12 @@ static bool32 muiEnsureArtwork(ModernUIArtKind kind)
     stbi_image_free(pixels);
     if (art->texture != 0)
     {
+        if (kind == MUI_ART_HWC_GALAXY)
+        {
+            trRGBTextureMakeCurrent(art->texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
         HW_DIAG_FPRINTF(stderr, "[ModernUI] Interface artwork loaded: %s (%dx%d).\n",
                 path, width, height);
     }
@@ -1004,6 +1107,8 @@ static void muiDrawArtwork(ModernUIArtKind kind, const rectangle *target, bool32
 static void muiDrawArtworkInRect(ModernUIArtKind kind, const rectangle *target)
 {
     muiDrawArtwork(kind, target, FALSE);
+    if (muiBeastMenu())
+        muiFill(target, colRGBA(83, 9, 25, 63));
 }
 
 static void muiConceptPanel(ModernUIArtKind kind,const rectangle *panel,unsigned alpha)
@@ -6253,34 +6358,44 @@ static rectangle muiMainItemRect(sdword index)
     sdword step = MIN2(uiScaleSize(48),
         (MAIN_WindowHeight - top - uiScaleSize(70 + 156 + 80)) / 8);
     sdword height;
+    if (modernUICataclysmMenuSelected())
+    {
+        MuiCenteredMainLayout layout;
+        muiBuildCenteredMainLayout(&layout);
+        layout.firstRow.y0 += index * layout.rowStep;
+        layout.firstRow.y1 += index * layout.rowStep;
+        return layout.firstRow;
+    }
     step = MAX2(18, step);
     height = MAX2(16, step - uiScaleSize(6));
     return muiRect(margin, top + index * step,
                    margin + width, top + index * step + height);
 }
 
+static sdword muiMainDrawerSpace(sdword rows, sdword hw1Space)
+{
+    if (modernUICataclysmMenuSelected())
+    {
+        MuiCenteredMainLayout layout;
+        muiBuildCenteredMainLayout(&layout);
+        return rows * layout.drawerStep;
+    }
+    return uiScaleSize(hw1Space);
+}
+
 static rectangle muiMainAnimatedItemRect(sdword index, real32 expansion)
 {
     rectangle rect = muiMainItemRect(index);
-    sdword shift = index>0?(sdword)(uiScaleSize(80)*muiMainStoryExpansion+0.5f):0;
+    sdword shift = index > 0
+        ? (sdword)(muiMainDrawerSpace(2, 80) * muiMainStoryExpansion + 0.5f) : 0;
     if (index >= 4)
     {
         /* Each drawer inserts space below its own parent row. */
-        shift += (sdword)((real32)uiScaleSize(156) * expansion + 0.5f);
+        shift += (sdword)(muiMainDrawerSpace(MUI_MAIN_SETTINGS_COUNT, 156) * expansion + 0.5f);
     }
     rect.y0 += shift;
     rect.y1 += shift;
     return rect;
-}
-
-static rectangle muiMainSettingsItemRect(sdword index)
-{
-    rectangle settings = muiMainAnimatedItemRect(3,0.0f);
-    sdword rowHeight = uiScaleSize(32);
-    sdword rowStep = uiScaleSize(38);
-    sdword top = settings.y1 + uiScaleSize(6) + index * rowStep;
-    return muiRect(settings.x0 + uiScaleSize(24), top,
-                   settings.x1, top + rowHeight);
 }
 
 static rectangle muiMainSettingsAnimatedItemRect(sdword index,
@@ -6293,6 +6408,8 @@ static rectangle muiMainSettingsAnimatedItemRect(sdword index,
     sdword top = settings.y1 +
         (sdword)((real32)(gap + index * rowStep) * expansion + 0.5f);
     sdword height = (sdword)((real32)rowHeight * expansion + 0.5f);
+    if (modernUICataclysmMenuSelected())
+        return muiCenteredMainDrawerItem(settings, muiMainDrawerSpace(1, 38), index, expansion);
     if (height < 1) height = 1;
     return muiRect(settings.x0 + uiScaleSize(24), top,
                    settings.x1, top + height);
@@ -6301,7 +6418,7 @@ static rectangle muiMainSettingsAnimatedItemRect(sdword index,
 static rectangle muiMainSettingsHoverRect(void)
 {
     rectangle settings = muiMainAnimatedItemRect(3,0.0f);
-    rectangle last = muiMainSettingsItemRect(MUI_MAIN_SETTINGS_COUNT - 1);
+    rectangle last = muiMainSettingsAnimatedItemRect(MUI_MAIN_SETTINGS_COUNT - 1, 1.0f);
     settings.x0 -= uiScaleSize(6);
     settings.x1 += uiScaleSize(6);
     settings.y0 -= uiScaleSize(4);
@@ -6327,7 +6444,9 @@ static void muiMainSettingsUpdate(void)
     if (delta > 80) delta = 80;
     step = (real32)delta / 150.0f;
 
-    wantsOpen = !muiMainStoryOpen && (muiMainSettingsKeyboardOpen ||
+    wantsOpen = !muiMainStoryOpen &&
+                (!modernUICataclysmMenuSelected() || muiMainStoryExpansion <= 0.0f) &&
+                (muiMainSettingsKeyboardOpen ||
                 muiPointIn(&settings, mouseX, mouseY) ||
                 (muiMainSettingsExpansion > 0.01f &&
                  muiPointIn(&hoverArea, mouseX, mouseY)));
@@ -6389,6 +6508,8 @@ static rectangle muiMainStoryItem(sdword index)
 {
     rectangle story=muiMainItemRect(0);
     sdword y=story.y1+(sdword)(uiScaleSize(6+index*38)*muiMainStoryExpansion+0.5f);
+    if (modernUICataclysmMenuSelected())
+        return muiCenteredMainDrawerItem(story, muiMainDrawerSpace(1, 38), index, muiMainStoryExpansion);
     return muiRect(story.x0+uiScaleSize(24),y,story.x1,
         y+MAX2(1,(sdword)(uiScaleSize(32)*muiMainStoryExpansion+0.5f)));
 }
@@ -6402,14 +6523,19 @@ static void muiMainStoryUpdate(void)
     udword now=SDL_GetTicks(),delta=muiMainStoryLastTick?now-muiMainStoryLastTick:0;
     real32 step=(real32)MIN2(delta,80)/150.0f;
     muiMainStoryLastTick=now;
-    area.y1=story.y1+uiScaleSize(80);
+    area.y1=story.y1+muiMainDrawerSpace(2, 80);
     muiMainStoryOpen=muiDrawerWantsOpen(&muiMainStoryKeyboard,
         muiPointIn(&story,mouseX,mouseY),muiPointIn(&area,mouseX,mouseY),
         muiMainStoryOpen,mouseMoved);
     lastMouseX=mouseX;lastMouseY=mouseY;
     muiMainStoryExpansion=muiMainStoryOpen?MIN2(1.0f,muiMainStoryExpansion+step):
         MAX2(0.0f,muiMainStoryExpansion-step);
-    if(muiMainStoryOpen)muiMainSettingsKeyboardOpen=FALSE;
+    if (muiMainStoryOpen)
+    {
+        muiMainSettingsKeyboardOpen = FALSE;
+        if (modernUICataclysmMenuSelected())
+            muiMainSettingsExpansion = 0.0f;
+    }
 }
 static void muiSelectStory(fescreen *screen,sdword index)
 {
@@ -6427,6 +6553,160 @@ static void muiActivateMainSettings(sdword index)
     muiMainSettingsExpansion = 0.0f;
     feScreenDisappear(NULL, NULL);
     feScreenStart(ghMainRegion, (char *)screens[index]);
+}
+
+static const char *const muiThemeNames[MUI_THEME_COUNT] = { "HW1", "HWC" };
+
+static udword muiSelectedTheme(void)
+{
+    return modernUICataclysmMenuSelected() ? MUI_THEME_HWC : MUI_THEME_HW1;
+}
+
+static rectangle muiMainThemeRect(void)
+{
+    sdword margin = MIN2(uiScaleSize(38), MAIN_WindowWidth / 12);
+    sdword width = MIN2(uiScaleSize(150), MAIN_WindowWidth / 3);
+    sdword height = MIN2(uiScaleSize(32), MAIN_WindowHeight / 9);
+    sdword right = MAIN_WindowWidth - margin;
+    sdword bottom = MAIN_WindowHeight - MIN2(uiScaleSize(66), MAIN_WindowHeight / 7);
+    if (modernUICataclysmMenuSelected())
+    {
+        MuiCenteredMainLayout layout;
+        rectangle last = muiMainAnimatedItemRect(MUI_MAIN_ITEM_COUNT - 1, muiMainSettingsExpansion);
+        sdword shift;
+        muiBuildCenteredMainLayout(&layout);
+        shift = last.y0 - (layout.firstRow.y0 + (MUI_MAIN_ITEM_COUNT - 1) * layout.rowStep);
+        layout.theme.y0 += shift;
+        layout.theme.y1 += shift;
+        return layout.theme;
+    }
+    return muiRect(right - width, bottom - height, right, bottom);
+}
+
+static rectangle muiMainThemeOption(rectangle control, udword theme)
+{
+    sdword height = control.y1 - control.y0;
+    sdword top = control.y0 - uiScaleSize(4) - (MUI_THEME_COUNT - theme) * height;
+    return muiRect(control.x0, top, control.x1, top + height);
+}
+
+static void muiDrawMainTheme(void)
+{
+    rectangle control = muiMainThemeRect();
+    sdword x = control.x1 - uiScaleSize(16);
+    sdword y = (control.y0 + control.y1) / 2;
+    sdword arrow = uiScaleSize(4);
+    bool32 hovered = muiPointIn(&control, mouseCursorX(), mouseCursorY());
+    udword index;
+
+    muiFill(&control, hovered || muiMainThemeOpen ? muiSurfaceRaised : muiSurface);
+    primRectOutline2(&control, 1, hovered || muiMainThemeFocused ? muiSignal : muiLine);
+    muiText(control.x0 + uiScaleSize(9), control.y0 + uiScaleSize(7),
+            muiMuted, "THEME", muiCompactFont);
+    muiText(control.x0 + uiScaleSize(63), control.y0 + uiScaleSize(7),
+            muiPaper, muiThemeNames[muiSelectedTheme()], muiCompactFont);
+    primLine2(x - arrow, y - 2, x, y + 2, muiSignal);
+    primLine2(x, y + 2, x + arrow, y - 2, muiSignal);
+
+    if (!muiMainThemeOpen) return;
+    for (index = 0; index < MUI_THEME_COUNT; ++index)
+    {
+        rectangle option = muiMainThemeOption(control, index);
+        bool32 active = index == muiMainThemeChoice ||
+            muiPointIn(&option, mouseCursorX(), mouseCursorY());
+        muiFill(&option, active ? muiSurfaceRaised : muiSurface);
+        primRectOutline2(&option, 1, active ? muiSignal : muiLine);
+        muiText(option.x0 + uiScaleSize(9), option.y0 + uiScaleSize(7),
+                index == muiSelectedTheme() ? muiSignal : muiPaper,
+                muiThemeNames[index], muiCompactFont);
+    }
+}
+
+static void muiChooseMainTheme(udword theme)
+{
+    muiMainThemeOpen = FALSE;
+    muiMainThemeChoice = theme;
+    if (modernUIMenuTheme == theme) return;
+    muiMainStoryOpen = muiMainStoryKeyboard = muiMainSettingsKeyboardOpen = FALSE;
+    muiMainStoryExpansion = muiMainSettingsExpansion = 0.0f;
+    modernUIMenuTheme = theme;
+    utyOptionsFileWrite();
+    soundEventPlayFrontendMusic();
+}
+
+static bool32 muiMainThemeInput(smemsize key, udword event)
+{
+    rectangle control = muiMainThemeRect();
+    if (event == RPE_PressLeft || event == RPE_ReleaseLeft)
+    {
+        sdword x = mouseCursorX();
+        sdword y = mouseCursorY();
+        bool32 overControl = muiPointIn(&control, x, y);
+        udword theme;
+        if (event == RPE_PressLeft)
+        {
+            muiMainThemePressed = overControl || muiMainThemeOpen;
+            muiMainThemeFocused = muiMainThemePressed;
+            return muiMainThemePressed;
+        }
+        if (!muiMainThemePressed) return FALSE;
+        muiMainThemePressed = FALSE;
+        if (muiMainThemeOpen)
+        {
+            for (theme = 0; theme < MUI_THEME_COUNT; ++theme)
+            {
+                rectangle option = muiMainThemeOption(control, theme);
+                if (muiPointIn(&option, x, y))
+                {
+                    muiChooseMainTheme(theme);
+                    return TRUE;
+                }
+            }
+            muiMainThemeOpen = FALSE;
+        }
+        else if (overControl)
+        {
+            muiMainThemeOpen = TRUE;
+            muiMainThemeChoice = muiSelectedTheme();
+        }
+        return TRUE;
+    }
+    if (event != RPE_KeyDown) return FALSE;
+    if (key == TABKEY)
+    {
+        muiMainThemeFocused = !muiMainThemeFocused;
+        muiMainThemeOpen = FALSE;
+        muiMainSettingsKeyboardOpen = FALSE;
+        muiMainStoryKeyboard = muiMainStoryOpen = FALSE;
+        return TRUE;
+    }
+    if (!muiMainThemeFocused) return FALSE;
+    if (key == ESCKEY)
+    {
+        if (muiMainThemeOpen) muiMainThemeOpen = FALSE;
+        else muiMainThemeFocused = FALSE;
+        return TRUE;
+    }
+    if (key == RETURNKEY && muiMainThemeOpen)
+    {
+        muiChooseMainTheme(muiMainThemeChoice);
+        return TRUE;
+    }
+    if (key == RETURNKEY || key == ARRUP || key == ARRDOWN)
+    {
+        if (!muiMainThemeOpen) muiMainThemeChoice = muiSelectedTheme();
+        else muiMainThemeChoice = (muiMainThemeChoice + 1) % MUI_THEME_COUNT;
+        muiMainThemeOpen = TRUE;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static rectangle muiMainHeadingLine(rectangle heading, sdword line)
+{
+    sdword height = heading.y1 - heading.y0;
+    return muiRect(heading.x0, heading.y0 + line * height / 3,
+        heading.x1, heading.y0 + (line + 1) * height / 3);
 }
 
 static void muiDrawMain(regionhandle region)
@@ -6455,6 +6735,7 @@ static void muiDrawMain(regionhandle region)
     color submenuLine;
     color submenuSignal;
     bool32 cataPreview = FALSE;
+    bool32 hwc = muiBeastMenu();
     (void)region;
 
     muiEnsureFonts();
@@ -6466,29 +6747,56 @@ static void muiDrawMain(regionhandle region)
     if (textFade < 0.0f) textFade = 0.0f;
     if (textFade > 1.0f) textFade = 1.0f;
     fadeAlpha = (ubyte)(255.0f * textFade + 0.5f);
-    submenuPaper = colRGBA(225, 222, 206, fadeAlpha);
-    submenuMuted = colRGBA(143, 157, 157, fadeAlpha);
-    submenuLine = colRGBA(72, 94, 102, (ubyte)(118.0f * textFade + 0.5f));
-    submenuSignal = colRGBA(222, 162, 62, fadeAlpha);
+    submenuPaper = colRGBA(colRed(muiPaper), colGreen(muiPaper), colBlue(muiPaper), fadeAlpha);
+    submenuMuted = colRGBA(colRed(muiMuted), colGreen(muiMuted), colBlue(muiMuted), fadeAlpha);
+    submenuLine = colRGBA(colRed(muiLineSoft), colGreen(muiLineSoft), colBlue(muiLineSoft),
+                          (ubyte)(colAlpha(muiLineSoft) * textFade + 0.5f));
+    submenuSignal = colRGBA(colRed(muiSignal), colGreen(muiSignal), colBlue(muiSignal), fadeAlpha);
 
-    muiDrawBackdrop(MUI_ART_GALAXY);
-    muiFill(&whole, colRGBA(4, 7, 10, 74));
     rail = muiRect(0, 0, muiClamp(MAIN_WindowWidth * 2 / 5,
                                   uiScaleSize(320), MAIN_WindowWidth / 2),
                    MAIN_WindowHeight);
-    muiFill(&rail, colRGBA(13, 22, 29, 246));
-    primLine2(rail.x1, 0, rail.x1, MAIN_WindowHeight, muiLineSoft);
+    if (hwc)
+    {
+        MuiCenteredMainLayout layout;
+        rectangle line;
+        muiBuildCenteredMainLayout(&layout);
+        muiFill(&whole, muiInk);
+        muiDrawArtwork(MUI_ART_HWC_GALAXY, &whole, TRUE);
+        rail = layout.panel;
+        muiFill(&rail, colRGBA(27, 8, 12, 118));
+        primLine2(rail.x0, 0, rail.x0, rail.y1, muiLineSoft);
+        if (muiEnsureArtwork(MUI_ART_BEAST_EMBLEM))
+        {
+            glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            muiDrawArtwork(MUI_ART_BEAST_EMBLEM, &layout.emblem, TRUE);
+            glPopAttrib();
+        }
+        line = muiMainHeadingLine(layout.heading, 0);
+        muiTextCentered(&line, muiSignal, "OPENHW / HWC", muiBodyFont);
+        line = muiMainHeadingLine(layout.heading, 1);
+        muiTextCentered(&line, muiPaper, "CATACLYSM", muiHeadingFont);
+        line = muiMainHeadingLine(layout.heading, 2);
+        muiTextCentered(&line, muiMuted, "MODERN WINDOWS EDITION", muiBodyFont);
+    }
+    else
+    {
+        muiDrawBackdrop(MUI_ART_GALAXY);
+        muiFill(&whole, colRGBA(4, 7, 10, 74));
+        muiFill(&rail, colRGBA(13, 22, 29, 246));
+        muiText(uiScaleSize(38), uiScaleSize(34), muiSignal, "RELIC / 1999", muiBodyFont);
+        muiText(uiScaleSize(38), uiScaleSize(68), muiPaper, "HOMEWORLD", muiHeadingFont);
+        muiText(uiScaleSize(38), uiScaleSize(98), muiMuted, "MODERN WINDOWS EDITION", muiBodyFont);
+    }
+    primLine2(rail.x1, 0, rail.x1, rail.y1, muiLineSoft);
 
-    muiText(uiScaleSize(38), uiScaleSize(34), muiSignal,
-            "RELIC / 1999", muiBodyFont);
-    muiText(uiScaleSize(38), uiScaleSize(68), muiPaper,
-            "HOMEWORLD", muiHeadingFont);
-    muiText(uiScaleSize(38), uiScaleSize(98), muiMuted,
-            "MODERN WINDOWS EDITION", muiBodyFont);
-
-    for (index = 0; index < 8; ++index)
+    for (index = 0; index < MUI_MAIN_ITEM_COUNT; ++index)
     {
         bool32 hovered;
+        color indexColor;
+        color itemColor;
         item = muiMainAnimatedItemRect(index, expansion);
         hovered = muiPointIn(&item, mouseX, mouseY);
         if (hovered)
@@ -6504,13 +6812,23 @@ static void muiDrawMain(regionhandle region)
             mark.x1 = mark.x0 + uiScaleSize(3);
             muiFill(&mark, muiSignal);
         }
-        muiText(item.x0 + uiScaleSize(14), item.y0 + uiScaleSize(12),
-                index == muiMainSelection ? muiSignal : muiDisabled,
-                indices[index], muiBodyFont);
-        muiText(item.x0 + uiScaleSize(54), item.y0 + uiScaleSize(12),
-                (index == muiMainSelection || (index == 3 && expansion > 0.01f)) ?
-                    muiPaper : muiMuted,
-                items[index], muiBodyFont);
+        indexColor = index == muiMainSelection ? muiSignal : muiDisabled;
+        itemColor = index == muiMainSelection || (index == 3 && expansion > 0.01f)
+            ? muiPaper : muiMuted;
+        if (hwc)
+        {
+            rectangle number = item;
+            number.x1 = number.x0 + uiScaleSize(40);
+            muiTextCentered(&number, indexColor, indices[index], muiBodyFont);
+            muiTextCentered(&item, itemColor, items[index], muiBodyFont);
+        }
+        else
+        {
+            muiText(item.x0 + uiScaleSize(14), item.y0 + uiScaleSize(12),
+                    indexColor, indices[index], muiBodyFont);
+            muiText(item.x0 + uiScaleSize(54), item.y0 + uiScaleSize(12),
+                    itemColor, items[index], muiBodyFont);
+        }
         primLine2(item.x0, item.y1, item.x1, item.y1, muiLineSoft);
     }
 
@@ -6529,15 +6847,21 @@ static void muiDrawMain(regionhandle region)
             }
             if (selected)
             {
-                muiFill(&sub, colRGBA(222, 162, 62,
+                muiFill(&sub, colRGBA(colRed(muiSignal), colGreen(muiSignal), colBlue(muiSignal),
                     (ubyte)(42.0f * expansion + 0.5f)));
                 mark = sub;
                 mark.x1 = mark.x0 + uiScaleSize(2);
                 muiFill(&mark, submenuSignal);
             }
-            muiText(sub.x0 + uiScaleSize(13), sub.y0 + uiScaleSize(8),
-                    selected ? submenuPaper : submenuMuted,
-                    settingsItems[index], muiBodyFont);
+            if (hwc)
+            {
+                if (expansion > 0.55f)
+                    muiTextCentered(&sub, selected ? submenuPaper : submenuMuted,
+                                    settingsItems[index], muiCompactFont);
+            }
+            else
+                muiText(sub.x0 + uiScaleSize(13), sub.y0 + uiScaleSize(8),
+                        selected ? submenuPaper : submenuMuted, settingsItems[index], muiBodyFont);
             primLine2(sub.x0, sub.y1, sub.x1, sub.y1, submenuLine);
         }
     }
@@ -6553,32 +6877,40 @@ static void muiDrawMain(regionhandle region)
                 muiFill(&sub,muiSignalSoft);mark=sub;mark.x1=mark.x0+uiScaleSize(2);
                 muiFill(&mark,muiSignal);
             }
-            muiText(sub.x0+uiScaleSize(13),sub.y0+uiScaleSize(8),
-                selected?muiPaper:muiMuted,index?"CATACLYSM":"HOMEWORLD",muiBodyFont);
+            if (hwc)
+                muiTextCentered(&sub, selected ? muiPaper : muiMuted,
+                                index ? "CATACLYSM" : "HOMEWORLD", muiCompactFont);
+            else
+                muiText(sub.x0+uiScaleSize(13),sub.y0+uiScaleSize(8),
+                    selected?muiPaper:muiMuted,index?"CATACLYSM":"HOMEWORLD",muiBodyFont);
             primLine2(sub.x0,sub.y1,sub.x1,sub.y1,muiLineSoft);
         }
     }
-    muiText(uiScaleSize(38), MAIN_WindowHeight - uiScaleSize(60), muiMuted,
-            "A RECONSTRUCTION OF THE ORIGINAL JOURNEY", muiBodyFont);
-    muiText(uiScaleSize(38), MAIN_WindowHeight - uiScaleSize(34), muiDisabled,
-            "DIRECT3D 12 / DXR / NATIVE UI", muiBodyFont);
-
-    if (cataPreview && muiEnsureArtwork(MUI_ART_CATA_TITLE))
+    if (!hwc)
     {
-        rectangle cover = muiRect(rail.x1 + uiScaleSize(24), uiScaleSize(26),
-                                  MAIN_WindowWidth - uiScaleSize(24),
-                                  MAIN_WindowHeight - uiScaleSize(26));
-        muiDrawArtwork(MUI_ART_CATA_TITLE, &cover, TRUE);
-        return;
+        muiText(uiScaleSize(38), MAIN_WindowHeight - uiScaleSize(60), muiMuted,
+                "A RECONSTRUCTION OF THE ORIGINAL JOURNEY", muiBodyFont);
+        muiText(uiScaleSize(38), MAIN_WindowHeight - uiScaleSize(34), muiDisabled,
+                "DIRECT3D 12 / DXR / NATIVE UI", muiBodyFont);
+        if (cataPreview && muiEnsureArtwork(MUI_ART_CATA_TITLE))
+        {
+            rectangle cover = muiRect(rail.x1 + uiScaleSize(24), uiScaleSize(26),
+                                      MAIN_WindowWidth - uiScaleSize(24),
+                                      MAIN_WindowHeight - uiScaleSize(26));
+            muiDrawArtwork(MUI_ART_CATA_TITLE, &cover, TRUE);
+        }
+        else
+        {
+            muiTextRight(MAIN_WindowWidth - uiScaleSize(38), uiScaleSize(38),
+                         muiSignal, "KARAK / DEPARTURE ARRAY", muiBodyFont);
+            muiTextRight(MAIN_WindowWidth - uiScaleSize(38), uiScaleSize(64),
+                         muiPaper, "THE JOURNEY BEGINS", muiHeadingFont);
+            muiTextRight(MAIN_WindowWidth - uiScaleSize(38),
+                         MAIN_WindowHeight - uiScaleSize(42), muiMuted,
+                         "ARCHIVE PLATE 01 / FLEET COMMAND", muiBodyFont);
+        }
     }
-
-    muiTextRight(MAIN_WindowWidth - uiScaleSize(38), uiScaleSize(38),
-                 muiSignal, "KARAK / DEPARTURE ARRAY", muiBodyFont);
-    muiTextRight(MAIN_WindowWidth - uiScaleSize(38), uiScaleSize(64),
-                 muiPaper, "THE JOURNEY BEGINS", muiHeadingFont);
-    muiTextRight(MAIN_WindowWidth - uiScaleSize(38),
-                 MAIN_WindowHeight - uiScaleSize(42), muiMuted,
-                 "ARCHIVE PLATE 01 / FLEET COMMAND", muiBodyFont);
+    muiDrawMainTheme();
 }
 
 static bool32 muiArchivePressed = FALSE;
@@ -6588,10 +6920,28 @@ static bool32 muiArchiveHit(void)
     fonthandle old = fontMakeCurrent(muiBodyFont);
     rectangle bounds;
     bounds.x0 = uiScaleSize(38); bounds.y0 = uiScaleSize(34);
-    bounds.x1 = bounds.x0 + fontWidth("R");
+    if (modernUICataclysmMenuSelected())
+    {
+        MuiCenteredMainLayout layout;
+        rectangle line;
+        muiBuildCenteredMainLayout(&layout);
+        line = muiMainHeadingLine(layout.heading, 0);
+        bounds.x0 = (line.x0 + line.x1 - fontWidth("OPENHW / HWC")) / 2;
+        bounds.y0 = (line.y0 + line.y1 - fontHeight("OPENHW / HWC")) / 2;
+    }
+    bounds.x1 = bounds.x0 + fontWidth(modernUICataclysmMenuSelected() ? "O" : "R");
     bounds.y1 = bounds.y0 + fontHeight("R");
     fontMakeCurrent(old);
     return muiPointIn(&bounds, mouseCursorX(), mouseCursorY());
+}
+
+static bool32 muiBeastEmblemHit(void)
+{
+    MuiCenteredMainLayout layout;
+    if (!modernUICataclysmMenuSelected() || !muiEnsureArtwork(MUI_ART_BEAST_EMBLEM))
+        return FALSE;
+    muiBuildCenteredMainLayout(&layout);
+    return muiPointIn(&layout.emblem, mouseCursorX(), mouseCursorY());
 }
 
 static udword muiMainProcess(regionhandle region, smemsize ID,
@@ -6602,6 +6952,22 @@ static udword muiMainProcess(regionhandle region, smemsize ID,
     (void)data;
 
     if(mpe.stage)return mpeProcess(ID,event);
+    if (muiMainThemeInput(ID, event))
+    {
+        muiBeastEmblemPressed = FALSE;
+        return RPR_Redraw;
+    }
+    if (event == RPE_PressLeft)
+    {
+        muiBeastEmblemPressed = muiBeastEmblemHit();
+        if (muiBeastEmblemPressed) return 0;
+    }
+    if (event == RPE_ReleaseLeft && muiBeastEmblemPressed)
+    {
+        muiBeastEmblemPressed = FALSE;
+        if (muiBeastEmblemHit()) soundEventPlayCataclysmBeastEmblem();
+        return 0;
+    }
     muiMainStoryUpdate();
     if(event==RPE_ReleaseLeft && muiMainStoryOpen && muiMainStoryExpansion>0.55f){
         for(index=0;index<2;index++){
@@ -9621,6 +9987,8 @@ regionhandle modernUICreateOwnedScreen(regionhandle parent, fescreen *screen)
         mpeClose();
         muiEnsureFonts();
         muiMainSelection = 0;
+        muiMainThemeFocused = muiMainThemeOpen = muiMainThemePressed = FALSE;
+        muiBeastEmblemPressed = FALSE;
         muiMainSettingsSelection = 0;
         muiMainSettingsExpansion = 0.0f;
         muiMainSettingsLastTick = SDL_GetTicks();
@@ -9657,6 +10025,8 @@ regionhandle modernUICreateOwnedScreen(regionhandle parent, fescreen *screen)
                          (regionfunction)muiMainProcess, 1, RETURNKEY);
         regKeyChildAlloc(base, ESCKEY, RPE_KeyDown,
                          (regionfunction)muiMainProcess, 1, ESCKEY);
+        regKeyChildAlloc(base, TABKEY, RPE_KeyDown,
+                         (regionfunction)muiMainProcess, 1, TABKEY);
         for(index=SDL_SCANCODE_A;index<=SDL_SCANCODE_0;index++)
             regKeyChildAlloc(base,index,RPE_KeyDown,(regionfunction)muiMainProcess,1,index);
         regKeyChildAlloc(base,BACKSPACEKEY,RPE_KeyDown,(regionfunction)muiMainProcess,1,BACKSPACEKEY);

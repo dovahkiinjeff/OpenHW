@@ -2017,13 +2017,13 @@ void InitStatMissileInfo(MissileStaticInfo *missileStatInfo,ShipRace race)
     Outputs     : missileStatInfo is filled in
     Return      :
 ----------------------------------------------------------------------------*/
-void InitStatMineInfo(MissileStaticInfo *mineStatInfo,ShipRace race)
+static bool32 InitStatMineInfo(MissileStaticInfo *mineStatInfo,const char *raceDirectory)
 {
     char directory[80];
     char fullshipname[100];
     char *shipname = "Mine.shp";
 
-    strcpy(directory,ShipRaceToStr(race));
+    strcpy(directory,raceDirectory);
 //    strcat(directory,"\\Mine\\");
 #ifdef _WIN32
     strcat(directory, "\\");
@@ -2036,8 +2036,8 @@ void InitStatMineInfo(MissileStaticInfo *mineStatInfo,ShipRace race)
 
     if (!fileExists(fullshipname,0))
     {
-        dbgMessagef("WARNING: Could not find Mine for %s",ShipRaceToStr(race));
-        return;
+        dbgMessagef("WARNING: Could not find Mine for %s",raceDirectory);
+        return FALSE;
     }
 
     mineStatInfo->turnspeedstat[TURN_YAW]   = 1.0f;
@@ -2054,6 +2054,22 @@ void InitStatMineInfo(MissileStaticInfo *mineStatInfo,ShipRace race)
     precalcStaticHeader(&mineStatInfo->staticheader);
     precalcStaticInfoHealth((StaticInfoHealth *)mineStatInfo);
     precalcStaticInfoGuidance((StaticInfoHealthGuidance *)mineStatInfo);
+    return TRUE;
+}
+
+static MissileStaticInfo cataMissionMineStatic;
+
+MissileStaticInfo *universeCataclysmMineStatic(void)
+{
+    if (!bitTest(cataMissionMineStatic.staticheader.infoFlags, IF_InfoLoaded))
+    {
+        if (!InitStatMineInfo(&cataMissionMineStatic, "Cataclysm\\RACE_DERELICT"))
+            dbgFatal(DBG_Loc, "The owned Cataclysm mission mine definition is missing.");
+        bitSet(cataMissionMineStatic.staticheader.infoFlags, IF_InfoLoaded);
+    }
+    maxMineCollSphereSize = max(maxMineCollSphereSize,
+        2.0f * cataMissionMineStatic.staticheader.staticCollInfo.collspheresize);
+    return &cataMissionMineStatic;
 }
 
 /*-----------------------------------------------------------------------------
@@ -3651,7 +3667,7 @@ void universeStaticInit(void)
         {                                                   //if info needed
             if (!bitTest(staticinfo->staticheader.infoFlags, IF_InfoLoaded))
             {                                               //info needed and not loaded
-                InitStatMineInfo((MissileStaticInfo *)staticinfo,shiprace);
+                InitStatMineInfo((MissileStaticInfo *)staticinfo,ShipRaceToStr(shiprace));
                 bitSet(staticinfo->staticheader.infoFlags, IF_InfoLoaded);
                 if (mineStaticInfos[shiprace].staticheader.staticCollInfo.collspheresize > maxMineCollSphereSize)
                 {
@@ -3683,6 +3699,10 @@ void universeStaticInit(void)
     }
 
     maxMineCollSphereSize *= 2.0f;
+    if (singlePlayerGame && spGetCurrentMission() == MISSION_CATA_3_ECCLESIAM)
+        universeCataclysmMineStatic();
+    else if (bitTest(cataMissionMineStatic.staticheader.infoFlags, IF_InfoLoaded))
+        CloseStatMineInfo(&cataMissionMineStatic);
 
 //    InitStatEffectInfo(&effectStaticInfo);
 
@@ -3993,6 +4013,9 @@ void universeStaticCloseAllStatics(void)
             CloseStatMissileInfo((MissileStaticInfo *)staticInfo);
         }
     }
+
+    if (bitTest(cataMissionMineStatic.staticheader.infoFlags, IF_InfoLoaded))
+        CloseStatMineInfo(&cataMissionMineStatic);
 
     for (shiprace=0;shiprace<2;shiprace++)        //only two races have mines
     {
