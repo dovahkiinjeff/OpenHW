@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "channel": "stable",
-  "latest": "1.4.2",
+  "latest": "1.4.4",
   "minimum_protocol": 4,
   "full_install": {
     "version": "1.1.15",
@@ -199,26 +199,53 @@
       "from": [
         "1.4"
       ]
+    },
+    {
+      "version": "1.4.3",
+      "url": "https://openhw.tech/downloads/v1.4.3/OpenHW-Patch-1.4.3.exe",
+      "size": 19371346,
+      "sha256": "01a8c61e1bb24f78be002092eb918133368d349118599c63de0d374763f6d138",
+      "to": "1.4.3",
+      "format": "openhw-exe-zip-v1",
+      "mirrors": [],
+      "post_actions": [],
+      "from": [
+        "1.4.2"
+      ]
+    },
+    {
+      "version": "1.4.4",
+      "url": "https://openhw.tech/downloads/v1.4.4/OpenHW-Patch-1.4.4.exe",
+      "size": 55927037,
+      "sha256": "68c5a80fcaeffd221bc70a341a2b3ded4f9cddc7fb9804e9cca08cc8b5dcef0d",
+      "to": "1.4.4",
+      "format": "openhw-exe-zip-v1",
+      "mirrors": [],
+      "post_actions": [],
+      "from": [
+        "1.4.2",
+        "1.4.3"
+      ]
     }
   ],
   "launcher": {
-    "version": "1.4",
-    "url": "https://openhw.tech/downloads/v1.4/Launcher.exe",
-    "size": 39277377,
-    "sha256": "ff60ca7b76183f5c76e976e704077ed7b9659308ceaa497cfb28d72129aee609"
+    "version": "1.4.3",
+    "url": "https://openhw.tech/downloads/v1.4.4/Launcher.exe",
+    "size": 43778802,
+    "sha256": "b3bc0bde2113807b9814c8411a6a66175492f4df65ced3a6154b5bb7adf13ef3"
   },
   "updater": {
-    "version": "1.4",
-    "url": "https://openhw.tech/downloads/v1.4/Updater.exe",
-    "size": 39264036,
-    "sha256": "a61bd6582f7ea9602e98af8e89fbaff2a801e7fbb4dbd666bac909dbb2e2d89a",
+    "version": "1.4.3",
+    "url": "https://openhw.tech/downloads/v1.4.4/Updater.exe",
+    "size": 43765460,
+    "sha256": "cb47738a61e49d683ee853f7687f1b4ab1f89ad05524c6dcfad6e9e2a26bbdee",
     "protocol": 4
   },
   "fresh_install": {
-    "version": "1.4.2",
-    "url": "https://openhw.tech/downloads/v1.4.2/OpenHW-Setup.exe",
-    "size": 785790677,
-    "sha256": "3ffc2d929dea2ce0426824c28b9fa38086349fad0dd6ff67581d0e5ab0b98b07",
+    "version": "1.4.4",
+    "url": "https://openhw.tech/downloads/v1.4.4/OpenHW-Setup.exe",
+    "size": 794822471,
+    "sha256": "7599e0062841e900a72495029a7be212d490bda3fa01c78c898eaf6213088178",
     "format": "openhw-full-v1"
   },
   "installation_policy": {
@@ -226,6 +253,6 @@
     "recovery_page": "https://openhw.tech/#/download",
     "explanation": "1.1.15 is the consolidated full baseline. Earlier versions use the same complete GitHub package in place; player files are preserved. Compatible 1.1 archives are reused; older data is rebuilt from the owned Collection."
   },
-  "release": "1.4.2",
+  "release": "1.4.4",
   "updater_only": false
 }
