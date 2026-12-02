@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.4.3",
+  "version": "1.4.4",
   "snapshot": "Full current engine, shaders, tests, dedicated server, importer, packaging tools and release profile",
   "excluded": [
     "retail archives/models/audio",
@@ -84,7 +84,7 @@
     {
       "path": "README.md",
       "size": 40599,
-      "sha256": "4911b37530048e9193a0c5e6e7543450297b21eb04392adff3511e96f564bc1f"
+      "sha256": "38e964719b0da36e4024201320990ab736b8f8452de461ec8b3989d33ab612c2"
     },
     {
       "path": "RELEASE_NOTES_1.0.5.md",
@@ -125,6 +125,11 @@
       "path": "RELEASE_NOTES_1.4.3.md",
       "size": 1089,
       "sha256": "d240469b7fd3b127b975355afe5f8f935ed7457d20ddcab1ee13a30d8871867c"
+    },
+    {
+      "path": "RELEASE_NOTES_1.4.4.md",
+      "size": 797,
+      "sha256": "fe0b8326d7ae5c1c1c9e95888213ba8e94baf60ff52a860fc03b8dff68bb9a4d"
     },
     {
       "path": "RELEASE_NOTES_1.4.md",
@@ -27758,8 +27763,8 @@
     },
     {
       "path": "src/Modern/ModernRaytracing.cpp",
-      "size": 185822,
-      "sha256": "1d2aaeac7a7c1fd5ee869c2a03974dbe4e56af09faaafb586c361127ef837bad"
+      "size": 187395,
+      "sha256": "34798b4c8dee955332fd4fc1b23375beeb7153c6ed0733d29d5f3284148ceefd"
     },
     {
       "path": "src/Modern/ModernRaytracing.h",
@@ -31268,8 +31273,8 @@
     },
     {
       "path": "tools/refresh_frozen_setup.py",
-      "size": 3125,
-      "sha256": "1d51e963c8318feac793531a274046f5e3616b53c6c03bcaf35ee824fbaa5ddd"
+      "size": 3164,
+      "sha256": "161b7cecbdbc35b09d577e51000e863ea4886577939838e2bb28cc796b28a54f"
     },
     {
       "path": "tools/refresh_release_installer.py",
@@ -31668,8 +31673,8 @@
     },
     {
       "path": "updates/stable.json",
-      "size": 7193,
-      "sha256": "5205fa9fdaa241d1358db05f42695eaf58e711a80beaf9c9e6198edce567be6a"
+      "size": 7592,
+      "sha256": "2ec86c556baaf70ccd1531ce843bcb4dd5644f7728ba184700b52b137ec6c5cc"
     },
     {
       "path": "vcpkg.json",

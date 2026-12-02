@@ -916,6 +916,27 @@ bool createMaterialMipPipeline()
     return true;
 }
 
+HRESULT createDriverStateObject(ID3D12Device5 *device, const D3D12_STATE_OBJECT_DESC *description,
+                                ID3D12StateObject **object, bool &driverFault)
+{
+#if defined(_MSC_VER)
+    __try
+    {
+        return device->CreateStateObject(description, IID_PPV_ARGS(object));
+    }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION
+                  ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        *object = nullptr;
+        driverFault = true;
+        return E_UNEXPECTED;
+    }
+#else
+    (void)driverFault;
+    return device->CreateStateObject(description, IID_PPV_ARGS(object));
+#endif
+}
+
 bool createStateObject(bool feedback = false)
 {
     static const wchar_t *libraryExports[] = {
@@ -999,7 +1020,10 @@ bool createStateObject(bool feedback = false)
     description.pSubobjects = subobjects;
     auto &object = feedback ? state.feedbackStateObject : state.stateObject;
     auto &properties = feedback ? state.feedbackStateObjectProperties : state.stateObjectProperties;
-    HRESULT result = tryShaderModels(state.device.Get(), [&](ShaderModel model) {
+    bool driverFault = false;
+    auto create = [&](ShaderModel model) {
+        if (driverFault)
+            return E_UNEXPECTED;
         if (model == ShaderModel::Compatibility)
         {
             library.DXILLibrary = feedback ? D3D12_SHADER_BYTECODE{g_hwModernRaytracingFeedbackLibrary,
@@ -1007,8 +1031,20 @@ bool createStateObject(bool feedback = false)
                 sizeof(g_hwModernRaytracingLibrary)};
         }
         else library.DXILLibrary = (feedback ? shaders::RaytracingFeedback : shaders::Raytracing).get(model);
-        return state.device->CreateStateObject(&description, IID_PPV_ARGS(object.ReleaseAndGetAddressOf()));
-    });
+        return createDriverStateObject(state.device.Get(), &description, object.ReleaseAndGetAddressOf(), driverFault);
+    };
+    DXGI_ADAPTER_DESC adapterDesc = {};
+    const bool useCompatibility = state.memoryBudgetAdapter &&
+        SUCCEEDED(state.memoryBudgetAdapter->GetDesc(&adapterDesc)) &&
+        adapterDesc.VendorId == 0x1002 && adapterDesc.DeviceId == 0x744c;
+    // The RX 7900 GRE driver can fault before returning an HRESULT for the
+    // newer DXR library. Use the shipped compatibility library on this adapter.
+    if (useCompatibility && !feedback)
+        HW_DIAG_FPRINTF(stderr, "[ModernGraphics] AMD 744c: using compatibility DXR libraries.\n");
+    HRESULT result = useCompatibility ? create(ShaderModel::Compatibility)
+                                     : tryShaderModels(state.device.Get(), create);
+    if (driverFault)
+        HW_DIAG_FPRINTF(stderr, "[ModernGraphics] Graphics driver fault during DXR pipeline creation.\n");
     if (FAILED(result))
     {
         logFailure("pipeline creation", result);
