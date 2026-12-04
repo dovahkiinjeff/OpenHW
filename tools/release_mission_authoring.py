@@ -9,17 +9,23 @@ import re
 import shutil
 import json
 
-MISSION_DEFAULT = re.compile(r'(?:mission(?:0[1-9]|1[0-6])|cataclysmmission0[1-3])\.rtx(?:map|light)', re.I)
+MISSION_DEFAULT = re.compile(r'(?:mission(?:0[1-9]|1[0-6])|cataclysmmission0[1-4])\.rtx(?:map|light)', re.I)
+
+CAMPAIGN_MISSIONS = (
+    *((mission, f'Mission{mission:02d}') for mission in range(1, 17)),
+    # Cataclysm's persisted map IDs follow HW1, the bonus mission and tutorial.
+    *((mission+18, f'CataclysmMission{mission:02d}') for mission in range(1, 5)),
+)
 
 def select_mission_files(root):
     root=Path(root).resolve()
     export=root/('Dev/RTXExports' if (root/'openhw.loose').is_file() else 'RTXExports')
     result=[]
-    for mission in range(1,17):
+    for mission, stem in CAMPAIGN_MISSIONS:
         for suffix,folders in (
             ('rtxmap',(export/'Maps',root/'Data/Missions')),
             ('rtxlight',(root/'RTXLighting',root/'Data/Missions'))):
-            name=f'Mission{mission:02d}.{suffix}'
+            name=f'{stem}.{suffix}'
             selected=next((folder/name for folder in folders if (folder/name).is_file()),None)
             if selected is None:continue
             text=selected.read_text(encoding='utf-8-sig')
@@ -69,14 +75,17 @@ def promote_wip_missions(wip,profile,assets):
     """Refresh the release profile from files the WIP actually opens."""
     wip,profile,assets=map(Path,(wip,profile,assets))
     selected=select_mission_files(wip)
-    if {r['mission'] for r in selected if r['name'].endswith('.rtxmap')}!=set(range(1,17)):
+    if {r['mission'] for r in selected if r['name'].endswith('.rtxmap')
+        and r['name'].startswith('Mission')}!=set(range(1,17)):
         raise ValueError('All sixteen WIP map configurations must be available')
     inventory_path=profile/'content-inventory.json'
     inventory=json.loads(inventory_path.read_text())
     records={r['path']:r for r in inventory['files']}
+    installed_names={name.lower():name for name in records}
     promoted=[]
     for row in selected:
         relative='Content/missions/'+row['name'].lower()
+        relative=installed_names.get(relative.lower(),relative)
         for target in (profile/relative,assets/row['name']):
             target.parent.mkdir(parents=True,exist_ok=True)
             pending=target.with_name(target.name+'.promotion-pending')
@@ -86,7 +95,7 @@ def promote_wip_missions(wip,profile,assets):
                          'origin':row['relativeSource']})
     inventory['files']=sorted(records.values(),key=lambda r:r['path'])
     inventory_path.write_text(json.dumps(inventory,indent=2))
-    report={'schema':1,'baseline':'Effective WIP Missions 1-16, using runtime override precedence',
+    report={'schema':1,'baseline':'Effective HW1 and Cataclysm authoring using runtime override precedence',
             'files':promoted}
     (assets/'authored-defaults.json').write_text(json.dumps(report,indent=2))
     (profile/'mission-authoring.json').write_text(json.dumps(report,indent=2))

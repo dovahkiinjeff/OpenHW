@@ -6338,16 +6338,17 @@ bool32 ShipDocksAtFuelPod(struct CommandToDo *docktodo,struct Ship *ship,struct 
     Outputs     :
     Return      :
 ----------------------------------------------------------------------------*/
-void dockInitializeCustomFunctions(ShipStaticInfo *statinfo,ShipType type,ShipRace race)
+void dockInitializeCustomFunctions(ShipStaticInfo *statinfo,ShipType type,ShipRace race,bool32 cataclysmRules)
 {
     statinfo->ShipXDocksAtShipY = ShipDocksAtDefaultShip;
     statinfo->LaunchShipXFromShipY = LaunchShipFromDefaultShip;
 
-    if(type==CataMothership || type==CataProcessor)
+    if(type==CataMothership || type==CataProcessor ||
+       type==CataGeneticsModule || type==CataBeastProcessor)
     {
         statinfo->ShipXDocksAtShipY=ShipDocksAtSomtaaw;
-        statinfo->LaunchShipXFromShipY=type==CataMothership?LaunchShipFromSomtaaw:NULL;
-        if(type==CataProcessor){
+        statinfo->LaunchShipXFromShipY=(type==CataMothership || type==CataGeneticsModule)?LaunchShipFromSomtaaw:NULL;
+        if(type==CataProcessor || type==CataBeastProcessor){
             statinfo->canReceiveResources=TRUE;statinfo->canReceiveSomething=TRUE;
             statinfo->canReceiveTheseShips[THISSHIPIS_RESOURCER]=TRUE;
         }
@@ -6358,8 +6359,7 @@ void dockInitializeCustomFunctions(ShipStaticInfo *statinfo,ShipType type,ShipRa
        hulls advertise their actual receiving capabilities in the SHP; salvage,
        linking and leech attachment points do not make a ship a docking host.
        Kushan presentation still uses OpenHW's original docking geometry. */
-    if(singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()) &&
-       race==R2 && !IS_CATA_SHIP(type) && !statinfo->canReceiveSomething)
+    if(cataclysmRules && race==R2 && !statinfo->canReceiveSomething)
     {
         statinfo->ShipXDocksAtShipY=NULL;
         statinfo->LaunchShipXFromShipY=NULL;

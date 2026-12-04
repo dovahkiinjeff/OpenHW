@@ -79,6 +79,10 @@ typedef enum
 #define CATA_SHIP(id, source, name, header) id,
 #include "CataclysmShips.def"
 #undef CATA_SHIP
+    TestSphereShip,
+#define CATA_BEAST_SHIP(id, source, name, retailId, beastRace) id,
+#include "CataclysmBeastShips.def"
+#undef CATA_BEAST_SHIP
 
 } ShipType_enum;
 
@@ -116,8 +120,12 @@ typedef ShipType_enum ShipType;
 #define CATA_LAST_SHIP         CataEcclesiam
 #define TOTAL_CATA_SHIPS       (CATA_LAST_SHIP-CATA_FIRST_SHIP+1)
 #define IS_CATA_SHIP(type)     ((type)>=CATA_FIRST_SHIP && (type)<=CATA_LAST_SHIP)
-#define DefaultShip           (CATA_LAST_SHIP+1)
-#define TOTAL_NUM_SHIPS       (CATA_LAST_SHIP+1)
+#define CATA_BEAST_FIRST       CataGeneticsModule
+#define CATA_BEAST_LAST        CataBeastMissileCorvette
+#define TOTAL_CATA_BEAST_SHIPS (CATA_BEAST_LAST-CATA_BEAST_FIRST+1)
+#define IS_CATA_BEAST_SHIP(type) ((type)>=CATA_BEAST_FIRST && (type)<=CATA_BEAST_LAST)
+#define DefaultShip           (CATA_BEAST_LAST+1)
+#define TOTAL_NUM_SHIPS       DefaultShip
 
 #define TOTAL_STD_SHIPS       (STD_LAST_SHIP - STD_FIRST_SHIP + 1)
 #define TOTAL_P1_SHIPS        (P1_LAST_SHIP - P1_FIRST_SHIP + 1)

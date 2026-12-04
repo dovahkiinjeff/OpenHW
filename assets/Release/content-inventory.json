@@ -26454,12 +26454,17 @@
     {
       "path": "Content/missions/CataclysmMission03.rtxlight",
       "category": "authored-text",
-      "sha256": "07fe3ee632d41a0597d9dbb2fab866ff7df1ff51ff151d589b764e10b1afec5a"
+      "sha256": "dc6f9604dc43c171dee81791d2e844b73e4102339bec6fc570af00a2fde0cd8a"
     },
     {
       "path": "Content/missions/CataclysmMission03.rtxmap",
       "category": "authored-text",
-      "sha256": "68cda3398406a6c8697cc8f7d555ed61c13ea3f60fef27bd96cc700418bfed6d"
+      "sha256": "813845525081390b6d01b765a79ae58b247c2b58dc28f0f428d291b3b0ee2c85"
+    },
+    {
+      "path": "Content/missions/cataclysmmission04.rtxmap",
+      "category": "authored-text",
+      "sha256": "35b8916da6a8a99600d06f2a83c976f0874089092ed961ace9a90a3e353cde4c"
     },
     {
       "path": "Content/missions/mission01.rtxlight",

@@ -19,6 +19,12 @@ static void fenceAll(Policy &policy)
 int main()
 {
     constexpr std::uint64_t MiB = 1024ull * 1024;
+    hwmodern::MaterialWarmupBatch fleetBatch;
+    CHECK(fleetBatch.take(96 * MiB) && fleetBatch.take(96 * MiB));
+    CHECK(!fleetBatch.take(1));
+    hwmodern::MaterialWarmupBatch oversized;
+    CHECK(oversized.take(350 * MiB));
+    CHECK(!oversized.take(1));
     CHECK(hwmodern::materialRetentionTarget(1024 * MiB, 12ull << 30, 16ull << 30, true) == 8ull << 30);
     CHECK(hwmodern::materialRetentionTarget(1024 * MiB, 1400 * MiB, 16ull << 30, true) == 1400 * MiB);
     CHECK(hwmodern::materialRetentionTarget(1024 * MiB, 12ull << 30, 0, true) == 1536 * MiB);

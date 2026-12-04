@@ -2233,6 +2233,7 @@ void selSelectedDraw(void)
 {
     sdword index;
     Ship *ship;
+    Ship *chasedShip;
     fonthandle currentFont = fontCurrentGet();
     sdword currentLOD;
 
@@ -2243,11 +2244,13 @@ void selSelectedDraw(void)
 
     rndTextureEnable(FALSE);
     rndLightingEnable(FALSE);
+    chasedShip = cataCampaignCameraChaseShip(&universe.mainCameraCommand);
 
     for (index = 0; index < selSelected.numShips; index++)
     {
         ship = selSelected.ShipPtr[index];
         dbgAssertOrIgnore(ship->objtype == OBJ_ShipType);
+        if (ship == chasedShip) continue;
 
         if (univSpaceObjInRenderList((SpaceObj *)ship))
         {

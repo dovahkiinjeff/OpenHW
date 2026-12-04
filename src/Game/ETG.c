@@ -563,6 +563,7 @@ opfunctionentry etgFunctionTable[] =
     funcEntry1("setWaitSpan", EVT_Void, partSetWaitspan, EVT_Float),
     funcEntry1("setWaitSpanDist", EVT_Void, partSetWaitspanDist, EVT_Float),
     funcEntry1("setLength", EVT_Void, partSetLength, EVT_Float),
+    funcEntry2("setBeamCurve", EVT_Void, partSetBeamCurve, EVT_Float, EVT_Int),
     funcEntry1("setLengthDist", EVT_Void, partSetLengthDist, EVT_Float),
     funcEntry1("setDeltaLength", EVT_Void, partSetDeltaLength, EVT_Float),
     funcEntry1("setDeltaLengthDist", EVT_Void, partSetDeltaLengthDist, EVT_Float),
@@ -901,6 +902,7 @@ bool32   etgHitEffectsEnabled = TRUE;             //hit effects on
 bool32   etgFireEffectsEnabled = TRUE;            //muzzle flash effects on
 bool32   etgBulletEffectsEnabled = TRUE;          //bullet effects on
 #include "CataclysmEnergyFx.inc"
+#include "CataclysmShips.h"
 
 /*=============================================================================
     Functions:
@@ -2228,6 +2230,10 @@ bool32 etgEffectUpdate(Effect *effect, real32 timeElapsed)
     etgeffectstatic *stat = (etgeffectstatic *)effect->staticinfo;
     matrix tempMatrix, rotMatrix;
     real32 spin;
+
+    if (stat->name[0] == 'C' && !strcmp(stat->name, "Cata_eboltcascade.ebg") &&
+        cataBeastUpdateBeamEffect(effect, timeElapsed))
+        return TRUE;
 
     etgExecStack.etgDeleteFlag = FALSE;                     //set some global parameters
     etgTimeElapsed = timeElapsed;

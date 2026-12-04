@@ -7,6 +7,7 @@
 // =============================================================================
 
 #include "Collision.h"
+#include "TestSphereShip.h"
 
 #include "Alliance.h"
 #include "Debug.h"
@@ -1905,6 +1906,12 @@ void collCheckBeamColl(blob *thisBlob,Bullet *bullet)
     vector distvector;
     real32 v,d,dsqr;
     sdword collSide;
+
+    if (bullet->owner && bullet->owner->shiptype == TestSphereShip)
+    {
+        testSphereApplyBeamArea(bullet);
+        return;
+    }
 
     if(bullet->SpecialEffectFlag&PILOT_HITSCAN_BULLET)
     {

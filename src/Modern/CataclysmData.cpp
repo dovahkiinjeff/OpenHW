@@ -425,6 +425,9 @@ extern "C" const void *hwCataCompatibleShipView(const char *name,int *size){
     try{
         if(!name)return nullptr;auto path=key(name);if(path.rfind("cataclysm/",0)==0)path.erase(0,10);
         if(path.rfind("etg/cata_",0)==0)return hwCataCompatibleEffectView(name,size);
+        if(path.rfind(infectionTextureDirectory,0)==0 && path.size()>4 &&
+           path.compare(path.size()-4,4,".lif")==0)
+            return cataInfectionTextureView(path,size);
         if(path.size()<4 || path.substr(path.size()-4)!=".shp")return hwCataDataView(name,size);
         auto cacheKey="@compatible/"+path;auto found=cache.find(cacheKey);
         if(found==cache.end()){
@@ -497,7 +500,7 @@ extern "C" int hwCataShipEconomy(const char *raceDirectory,const char *shipStem,
         auto race=key(raceDirectory),stem=key(shipStem);
         if(race.rfind("cataclysm/",0)==0)race.erase(0,10);
         while(!race.empty()&&race.back()=='/')race.pop_back();
-        if((race!="race_sect"&&race!="race_kushan"&&race!="race_taidan"&&race!="race_derelict"&&race!="race_p1") || stem.empty() ||
+        if((race!="race_sect"&&race!="race_kushan"&&race!="race_taidan"&&race!="race_derelict"&&race!="race_p1"&&race!="race_beast") || stem.empty() ||
            stem.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=stem.npos)
             throw std::runtime_error("Invalid Cataclysm economy identity");
         auto number=[&](const std::string& path,const std::string& wanted,bool optional=false){
@@ -546,6 +549,116 @@ extern "C" int hwCataShipEconomy(const char *raceDirectory,const char *shipStem,
         *economy=parsed;if(error&&capacity)*error=0;return 1;
     }catch(const std::exception& e){if(error&&capacity)std::snprintf(error,capacity,"%s",e.what());return 0;}
 }
+namespace {
+std::map<std::string, std::string> beastFields(const char *path)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    int size = 0;
+    const char *bytes = static_cast<const char *>(hwCataDataView(path, &size));
+    if (!bytes || size <= 0) throw std::runtime_error("Missing owned Beast definition");
+
+    std::map<std::string, std::string> result;
+    std::istringstream lines(scriptText(bytes, size));
+    std::string line;
+    while (std::getline(lines, line))
+    {
+        const auto comment = line.find_first_of(";/");
+        if (comment != line.npos) line.resize(comment);
+        std::string field, value;
+        std::istringstream tokens(line);
+        if (!(tokens >> field >> value)) continue;
+        const std::string name = key(field);
+        if (name == "buildcost" || name == "buildtime" || name == "stunnedspinrate" ||
+            name.rfind("beastattack", 0) == 0)
+            if (!result.emplace(name, value).second)
+                throw std::runtime_error("Duplicate owned Beast field: " + name);
+    }
+    return result;
+}
+
+template <class Number>
+Number beastNumber(const std::map<std::string, std::string> &fields, const char *name,
+                   Number minimum, Number maximum)
+{
+    std::istringstream token(fields.at(name));
+    Number value;
+    char trailing;
+    if (!(token >> value) || (token >> trailing) || !std::isfinite(value) ||
+        value < minimum || maximum < value)
+        throw std::runtime_error(std::string("Invalid owned Beast field: ") + name);
+    return value;
+}
+}
+
+extern "C" int hwCataBeastWeapon(CataBeastWeapon *weapon)
+{
+    if (!weapon) return 0;
+    try
+    {
+        const auto fields = beastFields("race_beast/beastweapon.script");
+        auto value = [&fields](const char *name) { return beastNumber(fields, name, 0.0f, 1000000.0f); };
+        *weapon = {value("beastattackcascadepoints"), value("beastattackcascadedelay"),
+                   value("beastattackcascadedistance"), value("beastattacktimespentstunned"),
+                   value("beastattacktimetocompleteattacks"), value("stunnedspinrate")};
+        return 1;
+    }
+    catch (const std::exception &) { return 0; }
+}
+
+extern "C" int hwCataBeastTarget(const char *ownedShipPath, CataBeastTarget *target)
+{
+    if (!ownedShipPath || !target) return 0;
+    try
+    {
+        const auto fields = beastFields(ownedShipPath);
+        CataBeastTarget parsed{};
+        if (fields.count("beastattacksrequired"))
+        {
+            parsed.attacksRequired = beastNumber(fields, "beastattacksrequired", -1, 1000);
+            if (parsed.attacksRequired >= 0)
+            {
+                parsed.cascadeCost = beastNumber(fields, "beastattackcascadecost", 0.0f, 1000000.0f);
+                const auto &stem = fields.at("beastattackconvertto");
+                const auto normalized = key(stem);
+                if (stem.size() >= sizeof(parsed.convertTo) || normalized.empty() ||
+                    normalized.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != normalized.npos)
+                    return 0;
+                std::memcpy(parsed.convertTo, stem.c_str(), stem.size() + 1);
+            }
+        }
+        else
+            parsed.attacksRequired = -1;
+        *target = parsed;
+        return 1;
+    }
+    catch (const std::exception &) { return 0; }
+}
+
+static int beastBuildValue(const char *shipName, const char *field)
+{
+    if (!shipName) return -1;
+    const std::string stem = key(shipName);
+    if (stem.empty() || stem.front() != 'b' ||
+        stem.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != stem.npos)
+        return -1;
+    try
+    {
+        const auto path = "race_beast/" + stem + ".shp";
+        return beastNumber(beastFields(path.c_str()), field, 0, 1000000);
+    }
+    catch (const std::exception &) { return -1; }
+}
+
+extern "C" int hwCataBeastBuildCost(const char *shipName)
+{
+    return beastBuildValue(shipName, "buildcost");
+}
+
+extern "C" int hwCataBeastBuildTime(const char *shipName)
+{
+    return beastBuildValue(shipName, "buildtime");
+}
+
 extern "C" int hwCataShipNavigation(const char *shipStem,CataShipNavigation *navigation,char *error,size_t capacity){
     std::lock_guard<std::recursive_mutex> lock(mutex);
     if(navigation)std::memset(navigation,0,sizeof(*navigation));

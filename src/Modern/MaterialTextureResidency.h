@@ -9,6 +9,24 @@
 
 namespace hwmodern
 {
+// Allow one oversized page so a load can always make progress. Ordinary
+// batches keep the temporary CPU/GPU copy allocation bounded per flight slot.
+class MaterialWarmupBatch
+{
+public:
+    static constexpr std::uint64_t limit = 192ull * 1024 * 1024;
+
+    bool take(std::uint64_t bytes) noexcept
+    {
+        if (used_ != 0 && bytes > limit - std::min(used_, limit)) return false;
+        used_ += bytes;
+        return true;
+    }
+
+private:
+    std::uint64_t used_ = 0;
+};
+
 // Keep recently seen materials while real GPU headroom exists. A tiny fixed
 // allowance causes a camera sweep to evict the view it is about to revisit.
 inline std::uint64_t materialRetentionTarget(std::uint64_t required,

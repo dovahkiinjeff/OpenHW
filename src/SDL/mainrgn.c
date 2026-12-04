@@ -55,6 +55,7 @@
 #include "MeshAnim.h"
 #include "ModernUI.h"
 #include "ModernMapEditor.h"
+#include "WeaponSandbox.h"
 #include "mouse.h"
 #include "NetCheck.h"
 #include "NIS.h"
@@ -4313,6 +4314,7 @@ udword mrRegionProcess(regionhandle reg, sdword ID, udword event, udword data)
         return(0);
     }
     if (shipPilotMouse(event,data)) return RPR_Redraw;
+    if (weaponSandboxActive() && modernUIWeaponSandboxPlace(event)) return RPR_Redraw;
     if (modernMapEditorActive() && modernMapEditorHandleWorldEvent(event, data))
     {
         return RPR_Redraw;
@@ -6103,10 +6105,6 @@ void mrRegionDraw(regionhandle reg)
     static bool32 mrClearRenderEverything = FALSE;
     sdword index;
 
-    if (modernMapEditorPump())
-    {
-        return;
-    }
     if (singlePlayerGame)
     {
         mrFrameCounter++;

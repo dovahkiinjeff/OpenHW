@@ -37,7 +37,7 @@ static sdword cataDockFindPort(Ship *ship,Ship *host,bool32 launch,bool32 transf
     sdword i,chosen=-1;real32 nearest=1.0e30f;vector world,delta;
     const char *prefix;
     bool32 small=ship->staticinfo->shipclass==CLASS_Fighter || ship->staticinfo->shipclass==CLASS_Corvette;
-    bool32 engineering=!cataDockHasBay(host);
+    bool32 engineering=host->shiptype!=CataGeneticsModule && !cataDockHasBay(host);
     sdword pass;
     if(!host->dockInfo || !host->staticinfo->dockStaticInfo)return -1;
     /* Original small/medium ports fall back to engineering when the hangar
@@ -357,7 +357,8 @@ static bool32 LaunchShipFromSomtaaw(Ship *ship,Ship *host)
 static bool32 ShipDocksAtSomtaaw(struct CommandToDo *command,Ship *ship,Ship *host)
 {
     sdword index;CataDockRuntime *state;DockStaticPoint point;
-    bool32 transfer=(command->dock.dockType&DOCK_TO_DEPOSIT_RESOURCES)!=0 || host->shiptype==CataProcessor;
+    bool32 transfer=(command->dock.dockType&DOCK_TO_DEPOSIT_RESOURCES)!=0 ||
+        host->shiptype==CataProcessor || host->shiptype==CataBeastProcessor;
     ship->dockingship=host;
     if(command->dock.dockType&DOCK_INSTANTANEOUSLY){
         /* End-of-mission Quick Dock bypasses movement and port queues. */

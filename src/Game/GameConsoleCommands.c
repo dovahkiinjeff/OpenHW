@@ -2,6 +2,7 @@
 #include "Globals.h"
 #include "Universe.h"
 #include "Select.h"
+bool32 gameConsoleSpawnTestSphere(char *reply, size_t capacity);
 #include <ctype.h>
 #include <limits.h>
 #include <stdio.h>
@@ -40,7 +41,15 @@ int gameConsoleExecute(const char *command,char *reply,size_t capacity)
         }
         snprintf(reply,capacity,count?"Restored health for %d selected ship%s.":"No living ships selected.",count,count==1?"":"s");return 1;
     }
-    snprintf(reply,capacity,"Unknown command. Use player.additem RU <value> or player.restorehealth.");return 0;
+    p = command;
+    if (token(&p, "player.spawnitem"))
+    {
+        if (token(&p, "testsphereship") && !*p)
+            return gameConsoleSpawnTestSphere(reply, capacity);
+        snprintf(reply, capacity, "Usage: player.spawnitem testsphereship");
+        return 0;
+    }
+    snprintf(reply,capacity,"Unknown command. Use player.additem RU, player.restorehealth, or player.spawnitem testsphereship.");return 0;
 ruUsage:
     snprintf(reply,capacity,"Usage: player.additem RU <whole number from 0 to %d>.",INT_MAX);return 0;
 }

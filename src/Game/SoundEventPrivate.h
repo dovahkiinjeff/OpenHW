@@ -165,6 +165,7 @@ sdword SEspeechevent(sdword stream, sdword actor, sdword event, sdword var, swor
 sword SEgetAngleToCamera(Ship *ship);
 sdword SEpatch(SFXLUT *lut, sdword object, sdword event);
 sdword SEshipSoundObject(const Ship *ship);
+sword SEcataclysmShipSoundVolume(const Ship *ship, ShipClass shipclass, bool32 ambient, real32 distance, real32 *eq);
 void soundEventSelectGameBanks(void);
 sdword GetPatch(SFXLUT *lut, sdword object, sdword event);
 real32 SEsilence(void);

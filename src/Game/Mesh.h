@@ -386,6 +386,7 @@ bool32 meshRemasteredMarkerPosition(const void *ship, const char *semantic, vect
 bool32 meshRemasteredMarkerTransform(const void *ship, const char *semantic, hmatrix *transform);
 unsigned long long meshShipMotionIdentity(const void *ship);
 void meshSetEngineMaterialOwner(const void *ship);
+void meshRenderBeastOverlay(meshdata *infected, sdword scheme, real32 blend);
 /* Renderer-only lifetimes; never stored in serialized gameplay records. */
 void meshMotionRegisterShip(const void *ship);
 void meshMotionRetireShip(const void *ship);
@@ -418,12 +419,13 @@ meshdata *meshLoadMenuPreview(char *path,color base,color stripe);
 void meshMenuPreviewColors(meshdata *mesh,color base,color stripe);
 void meshRenderMenuPreview(meshdata *mesh,real32 engineBlend);
 void meshFreeMenuPreview(meshdata *mesh);
+struct BeamCurve;
 void meshMorphedObjectRender(
     polygonobject* object1, polygonobject* object2, polyentry *uvPolys,
-    materialentry* materials, real32 frac, sdword iColorScheme);
+    materialentry* materials, real32 frac, sdword iColorScheme, const struct BeamCurve *curve);
 void meshMorphedObjectRenderTex(polygonobject* object1, polygonobject* object2,
                                 polyentry *uvPolys, materialentry* material,
-                                real32 frac, sdword iColorScheme);
+                                real32 frac, sdword iColorScheme, const struct BeamCurve *curve);
 void meshRenderShipHierarchy(shipbindings *bindings, sdword currentLOD, meshdata *mesh, sdword iColorScheme);
 /* DXR-only shadow submission for solid ships culled from the raster camera. */
 void meshSubmitRaytracingShadow(meshdata *mesh, sdword iColorScheme);

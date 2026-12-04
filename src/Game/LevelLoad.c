@@ -1130,6 +1130,7 @@ static void scriptSetShipsCB(char *directory,char *field,void *dataToFillIn)
         dbgFatalf(DBG_Loc,"Bad shiptype in %s",field);
     }
     dbgAssertOrIgnore(shiptype != -1);
+    if (IS_CATA_BEAST_SHIP(shiptype)) shiprace = R1;
 
     if (singlePlayerGame && (shiptype == CryoTray))
     {
@@ -1987,6 +1988,23 @@ static void llExcludeShip(char *directory,char *field,void *dataToFillIn)
     //parse the race
     string = strtok(field, llDelimiters);
     dbgAssertOrIgnore(string != NULL);
+    if (!strcasecmp(string, "RACE_BEAST"))
+    {
+        string = strtok(NULL, llDelimiters);
+        if (!string) return;
+        if (!strcasecmp(string, "ALL"))
+        {
+            for (type = CataBeastRecon; type <= CATA_BEAST_LAST; ++type)
+                SetInfoNeededForShipAndRelatedStaticInfo(type, R1, (bool8)(size_t)dataToFillIn);
+        }
+        else
+        {
+            type = StrToShipType(string);
+            if (IS_CATA_BEAST_SHIP(type))
+                SetInfoNeededForShipAndRelatedStaticInfo(type, R1, (bool8)(size_t)dataToFillIn);
+        }
+        return;
+    }
     /* Cataclysm includes a ship-exclusion marker for its separate derelict
        category. Actual derelicts use IncludeDerelict/ExcludeDerelict below. */
     if(!strcasecmp(string,"RACE_DERELICT")){
@@ -1995,12 +2013,16 @@ static void llExcludeShip(char *directory,char *field,void *dataToFillIn)
             SetInfoNeededForShipAndRelatedStaticInfo(CataMessagePod,R1,(bool8)(size_t)dataToFillIn);
             SetInfoNeededForShipAndRelatedStaticInfo(CataSlipgateLarge,R1,(bool8)(size_t)dataToFillIn);
             SetInfoNeededForShipAndRelatedStaticInfo(CataEcclesiam,R1,(bool8)(size_t)dataToFillIn);
+            SetInfoNeededForShipAndRelatedStaticInfo(CataGeneticsModule,R1,(bool8)(size_t)dataToFillIn);
+            SetInfoNeededForShipAndRelatedStaticInfo(CataEcclesiamInfected,R1,(bool8)(size_t)dataToFillIn);
         }else if(!strcasecmp(string,"dSlipgateLarge"))
             SetInfoNeededForShipAndRelatedStaticInfo(CataSlipgateLarge,R1,(bool8)(size_t)dataToFillIn);
         else if(!strcasecmp(string,"dMessagePod"))
             SetInfoNeededForShipAndRelatedStaticInfo(CataMessagePod,R1,(bool8)(size_t)dataToFillIn);
         else if(!strcasecmp(string,"dEcclesiam"))
             SetInfoNeededForShipAndRelatedStaticInfo(CataEcclesiam,R1,(bool8)(size_t)dataToFillIn);
+        else if (!strcasecmp(string, "dBeastMothership") || !strcasecmp(string, "dEcclesiamInfected"))
+            SetInfoNeededForShipAndRelatedStaticInfo(StrToShipType(string), R1, (bool8)(size_t)dataToFillIn);
         return;
     }
     race = StrToShipRace(string);
@@ -2231,6 +2253,7 @@ static void scriptSetShipsToBeNeeded(char *directory,char *field,void *dataToFil
         dbgFatalf(DBG_Loc,"Bad shiptype in %s",field);
     }
     dbgAssertOrIgnore(shiptype != -1);
+    if (IS_CATA_BEAST_SHIP(shiptype)) shiprace = R1;
 
     if (singlePlayerGame)
     {

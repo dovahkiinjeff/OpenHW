@@ -39,6 +39,9 @@ real32 cataShipApplyArmourToBullet(const SpaceObjRotImpTarg *target, const Bulle
 #include "FastMath.h"
 #include "ShipSelect.h"
 #include "Collision.h"
+#include "P1MissileCorvette.h"
+#include "Universe.h"
+extern CustShipHeader *shipHeaders[TOTAL_NUM_SHIPS];
 static void cataAttackSimple(Ship *ship,SpaceObjRotImpTarg *target)
 {
     vector trajectory;real32 distance,range;
@@ -80,9 +83,67 @@ static void cataMothershipAttackCommand(Ship *ship,SpaceObjRotImpTarg *target,re
 }
 void cataShipConfigureCombat(ShipStaticInfo *info)
 {
-    if(info->shiptype!=CataProcessor && info->shiptype!=CataMothership)return;
-    info->custshipheader.CustShipAttack=info->shiptype==CataProcessor?
+    if(info->shiptype!=CataProcessor && info->shiptype!=CataBeastProcessor && info->shiptype!=CataMothership)return;
+    info->custshipheader.CustShipAttack=info->shiptype!=CataMothership?
         cataProcessorAttackCommand:cataMothershipAttackCommand;
     info->custshipheader.CustShipAttackPassive=cataShipAttackSimpleNoRotate;
     info->custshipheader.CustShipFire=cataShootAllGunsAtTarget;
+}
+
+/* Owned bIonArrayFrigate and the Raider frigate share the original
+   attack header. Use the firing ranges from each Beast hull's own SHP. */
+static void cataBeastIonAttack(Ship *ship, SpaceObjRotImpTarg *target, real32 maxdist)
+{
+    const ShipStaticInfo *info = ship->staticinfo;
+    (void)maxdist;
+    attackStraightForward(ship, target, info->bulletRange[ship->tacticstype],
+                          info->minBulletRange[ship->tacticstype] * 0.9f);
+}
+
+static void cataBeastCapitalAttack(Ship *ship, SpaceObjRotImpTarg *target, real32 maxdist)
+{
+    (void)maxdist;
+    cataBeastAutoTarget(ship, target);
+    cataAttackSimple(ship, target);
+}
+
+static void cataBeastCapitalPassive(Ship *ship, Ship *target, bool32 rotate)
+{
+    (void)rotate;
+    cataBeastCapitalAttack(ship, (SpaceObjRotImpTarg *)target, 0.0f);
+}
+
+void cataBeastConfigure(ShipStaticInfo *info)
+{
+    ShipType shared = DefaultShip;
+    CustShipHeader *header = &info->custshipheader;
+    /* The original table at 008b1938 shares these behavior records with
+       the corresponding Cataclysm actors already loaded by the campaign. */
+    switch (info->shiptype)
+    {
+        case CataBeastAcolyte: shared = CataAcolyte; break;
+        case CataBeastRecon:
+        case CataBeastInterceptor: shared = CataScout; break;
+        case CataBeastACV: shared = CataACV; break;
+        case CataBeastRammingFrigate: shared = CataRammingFrigate; break;
+        case CataBeastMissileCorvette: /* shares 008c58d8 with p1MissileCorvette */
+            *header = P1MissileCorvetteHeader;
+            break;
+        case CataGeneticsModule:
+        case CataBeastHeavyCruiser:
+            header->CustShipFire = cataShootAllGunsAtTarget;
+            header->CustShipAttackPassive = cataBeastCapitalPassive;
+            if (info->shiptype == CataBeastHeavyCruiser)
+                header->CustShipAttack = cataBeastCapitalAttack;
+            cataBeastConfigureSource(info);
+            break;
+        case CataBeastIonArray:
+            header->CustShipFire = cataShootAllGunsAtTarget;
+            header->CustShipAttack = cataBeastIonAttack;
+            header->CustShipAttackPassive = cataShipAttackSimpleNoRotate;
+            break;
+        default: break;
+    }
+    if (shared != DefaultShip) *header = *shipHeaders[shared];
+    header->shiptype = info->shiptype;
 }

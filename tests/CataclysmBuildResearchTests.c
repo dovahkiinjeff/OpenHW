@@ -15,6 +15,7 @@ int hwCataResearchDuration(const char *name){
     if(!strcmp(name,"TECH_DRIVE_FIGHTER"))return 45;
     if(!strcmp(name,"TECH_MIMIC"))return 200;
     if(!strcmp(name,"TECH_MICRO_SHIP"))return 100;
+    if(!strcmp(name,"TECH_RESEARCH_CLEESAN_ATTACK"))return 240;
     if(!strcmp(name,"TECH_ARMOUR2"))return 100;
     if(!strcmp(name,"TECH_MISSILE") || !strcmp(name,"TECH_ARMOUR3"))return 150;
     CHECK(0);return 0;
@@ -33,6 +34,7 @@ int main(void)
     CHECK(player.researchinfo.techstat->TimeToComplete[CATA_REPAIR_TECH]==30);
     CHECK(player.researchinfo.techstat->TimeToComplete[CATA_SALVAGE_TECH]==30);
     CHECK(player.researchinfo.techstat->TimeToComplete[CATA_MISSILE_TECH]==150);
+    CHECK(player.researchinfo.techstat->TimeToComplete[CATA_INFECTION_ORGANISM_TECH]==240);
     CHECK(player.researchinfo.techstat->TechNeededToResearch[CATA_MISSILE_TECH]==0);
     CHECK(cataCampaignTechSlot("TECH_REPAIR")==CATA_REPAIR_TECH);
     CHECK(cataCampaignTechSlot("TECH_SALVAGE")==CATA_SALVAGE_TECH);

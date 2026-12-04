@@ -115,6 +115,9 @@ typedef struct          //inherited Structure for Cloaked Fighter
 
 GenericInterceptorStatics GenericInterceptorStatic;
 static GenericInterceptorStatics CataclysmReconStatic,CataclysmAcolyteStatic;
+static GenericInterceptorStatics CataclysmBeastReconStatic;
+static GenericInterceptorStatics CataclysmBeastInterceptorStatic;
+static GenericInterceptorStatics CataclysmBeastAcolyteStatic;
 CloakedFighterStatics CloakedFighterStatic;
 
 GenericInterceptorStatics LightInterceptorStaticRace1;
@@ -178,6 +181,15 @@ void GenericInterceptorStaticInit(char *directory,char *filename,struct ShipStat
     {
         case CataScout:interceptorstat=&CataclysmReconStatic;break;
         case CataAcolyte:interceptorstat=&CataclysmAcolyteStatic;break;
+        case CataBeastRecon:
+            interceptorstat = &CataclysmBeastReconStatic;
+            break;
+        case CataBeastInterceptor:
+            interceptorstat = &CataclysmBeastInterceptorStatic;
+            break;
+        case CataBeastAcolyte:
+            interceptorstat = &CataclysmBeastAcolyteStatic;
+            break;
         case LightInterceptor:
             interceptorstat = (statinfo->shiprace == R1) ? &LightInterceptorStaticRace1 : &LightInterceptorStaticRace2;
             break;

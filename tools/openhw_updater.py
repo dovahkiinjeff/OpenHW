@@ -19,7 +19,7 @@ import urllib.parse
 import uuid
 import zipfile
 
-UPDATER_VERSION = '1.4.3'
+UPDATER_VERSION = '1.4.5'
 PROTOCOL = 4
 MANIFEST_URL = 'https://openhw.tech/updates/stable.json'
 FALLBACK_MANIFEST_URL = 'https://raw.githubusercontent.com/dovahkiinjeff/OpenHW/main/updates/stable.json'
@@ -159,6 +159,9 @@ def writable_member(name):
         return p.parts[1] in CATACLYSM_NATIVE_SHIPS and (
             parts[3] in ('hull.hod','animation.mad','ship.owshipdef') or
             re.fullmatch(r'c\d+_m\d+(?:_engineon)?(?:\.(?:lif|dds)|_(?:emissive|material|normal|paintshade|teameffect[01])\.dds)', parts[3]) is not None)
+    if parts[0] == 'r1':
+        from release_ship_art import SHIP_ART_PATTERN
+        return SHIP_ART_PATTERN.fullmatch(p.as_posix()) is not None
     return parts[0] in ('data','licenses','documentation','ui','cursors','planets','asteroids',
                        'remasteredbackgrounds','subsystems','missions','misc')
 
@@ -474,17 +477,29 @@ def recover(root, progress):
 
 
 def repair_skies(root, select_collection, progress):
-    from release_sky_lighting import ensure, valid_pair
-    if all(valid_pair(Path(root)/'Data/Missions', m) for m in range(1,17)): return
+    from release_sky_lighting import ensure, missing_pairs
+    from release_ship_art import needs_beam, prepare_beam
+    root = Path(root)
+    missing = missing_pairs(root/'Data/Missions')
+    beam = needs_beam(root)
+    if not missing and not beam: return
     receipt = Path(root)/'Development/build-source-receipt.json'
     info = read_json(receipt) if receipt.is_file() else {}
     classic = Path(info.get('classic',''))/'Homeworld.big'
     selected = None
-    if not classic.is_file():
+    remastered = Path(info.get('remastered',''))
+    if (missing and not classic.is_file()) or (beam and not (remastered/'Homeworld2.big').is_file()):
         selected = select_collection()
-        if not selected: raise Cancelled('The Collection folder is required to finish mission-lighting repair.')
-    progress('Preparing mission lighting from your installed Collection...', None)
-    ensure(root, selected=selected)
+        if not selected: raise Cancelled('The Collection folder is required to prepare mission lighting and ship textures.')
+        from portable_setup import collection_paths
+        remastered, classic_directory = collection_paths(selected)
+        classic = classic_directory/'Homeworld.big'
+    if missing:
+        progress('Preparing mission lighting from your installed Collection...', None)
+        ensure(root, classic=classic)
+    if beam:
+        progress('Preparing Test Sphere Ship beam textures...', None)
+        prepare_beam(root,remastered)
 
 
 def run_actions(root, patch, rows, select_collection, progress):

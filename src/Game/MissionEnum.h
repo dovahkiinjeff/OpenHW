@@ -27,11 +27,12 @@ typedef enum MissionEnum
     MISSION_CATA_1_HIIGARA,
     MISSION_CATA_2_OUTSKIRTS,
     MISSION_CATA_3_ECCLESIAM,
+    MISSION_CATA_4_TEL_SECTOR,
     MISSION_ENUM_COUNT
 } MissionEnum;
 
 static __inline int hwIsCataclysmMission(MissionEnum mission)
-{return mission >= MISSION_CATA_1_HIIGARA && mission <= MISSION_CATA_3_ECCLESIAM;}
+{return mission >= MISSION_CATA_1_HIIGARA && mission <= MISSION_CATA_4_TEL_SECTOR;}
 
 static __inline int hwCataclysmMissionNumber(MissionEnum mission)
 {
@@ -39,6 +40,7 @@ static __inline int hwCataclysmMissionNumber(MissionEnum mission)
         case MISSION_CATA_1_HIIGARA: return 1;
         case MISSION_CATA_2_OUTSKIRTS: return 2;
         case MISSION_CATA_3_ECCLESIAM: return 3;
+        case MISSION_CATA_4_TEL_SECTOR: return 4;
         default: return 0;
     }
 }
@@ -49,6 +51,8 @@ static __inline MissionEnum hwCataclysmAdjacentMission(MissionEnum mission, int 
     if (mission == MISSION_CATA_2_OUTSKIRTS && direction < 0) return MISSION_CATA_1_HIIGARA;
     if (mission == MISSION_CATA_2_OUTSKIRTS && direction > 0) return MISSION_CATA_3_ECCLESIAM;
     if (mission == MISSION_CATA_3_ECCLESIAM && direction < 0) return MISSION_CATA_2_OUTSKIRTS;
+    if (mission == MISSION_CATA_3_ECCLESIAM && direction > 0) return MISSION_CATA_4_TEL_SECTOR;
+    if (mission == MISSION_CATA_4_TEL_SECTOR && direction < 0) return MISSION_CATA_3_ECCLESIAM;
     return MISSION_ENUM_NOT_INITIALISED;
 }
 

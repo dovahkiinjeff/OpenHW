@@ -133,6 +133,9 @@ void nisAttackKasSelection(nisplaying *NIS, nisevent *event);
 void nisKeepMovingAtEnd(nisplaying *NIS, nisevent *event);
 void nisMinimumLOD(nisplaying *NIS, nisevent *event);
 void nisDamageLevel(nisplaying *NIS, nisevent *event);
+static void nisCataElectricalBolts(nisplaying *nis, nisevent *event);
+static void nisCataBeastEffect(nisplaying *nis, nisevent *event);
+static sdword nisGenericObjectRegister(nisheader *header, char *name, char *ownedDirectory);
 niseventdispatch nisEventDispatch[] =
 {
     /*NEO_DeathDamage,          */ nisDeathAnything,
@@ -196,6 +199,8 @@ niseventdispatch nisEventDispatch[] =
     /*NEO_KeepMovingAtEnd       */ nisKeepMovingAtEnd,
     /*NEO_DamageLevel           */ nisDamageLevel,
     /*NEO_MinimumLOD,           */ nisMinimumLOD,
+    /*NEO_CataElectricalBolts,  */ nisCataElectricalBolts,
+    /*NEO_CataBeastEffect,      */ nisCataBeastEffect,
     /*NEO_LastNEO               */ NULL,
 };
 
@@ -1003,6 +1008,9 @@ nisplaying *nisStart(nisheader *header, vector *position, matrix *coordSystem)
         path = &header->objectPath[index];
         bitClear(path->race, NIS_CentreShip);
         newHeader->objectsInMotion[index].flags = 0;
+        newHeader->objectsInMotion[index].beastHull = NULL;
+        newHeader->objectsInMotion[index].beastEffectStart = 0.0f;
+        newHeader->objectsInMotion[index].electricalBoltsStart = -1.0f;
         newShip = nisNewObjectCreate(newHeader, index, header, path, newHeader, position);
         newHeader->objectsInMotion[index].spaceobj = (SpaceObjRotImp *)newShip;
         if (path->nSamples == NIS_OneKeyframe)
@@ -1532,6 +1540,8 @@ void nisSeek(nisplaying *NIS, real32 seekTime)
     for (index = 0; index < NIS->header->nObjectPaths; index++)
     {
         path = &NIS->objectsInMotion[index];                //get pointer to object motion path
+        if (!seekRelative)
+            path->electricalBoltsStart = -1.0f;
         if (path->curve[0] != NULL)
         {                                                   //if NULL motion path or NULL object
             for (j = 0; j < 6; j++)
@@ -2149,7 +2159,10 @@ sdword nisFindObjectByName(nisheader *header, char *name)
         }
         */
         if (path->instance == instance && (path->race == race ||
-            (singlePlayerCataclysmPrologue() && race == NSR_Derelict && path->race == NSR_Generic)))
+            ((singlePlayerCataclysmPrologue() || singlePlayerCataclysmSeparationNis()) &&
+                race == NSR_Derelict && path->race == NSR_Generic) ||
+            (singlePlayerCataclysmSeparationNis() && race == R2 && path->race == NSR_Generic &&
+                !strcasecmp(pSlash, "bSectMoship"))))
         {
             switch (path->race)
             {
@@ -3375,16 +3388,210 @@ void nisUniverseHideToggle(nisplaying *NIS, nisevent *event)
     }
 }
 
-void nisEnterCataclysmPrologue(void)
+static void nisEnterCataclysmStage(char *background, real32 theta)
 {
     nisPreviousBackground = memStringDupeNV(btgLastBackground);
     nisPreviousTheta = btgGetTheta();
     nisPreviousPhi = btgGetPhi();
-    btgSetTheta(250.0f);
+    btgSetTheta(theta);
     btgSetPhi(0.0f);
-    btgLoad("Cataclysm\\BTG\\NIS01.btg");
+    btgLoad(background);
     nisUniverseHideToggle(NULL, NULL);
     nisUniversePauseToggle(NULL, NULL);
+}
+
+void nisEnterCataclysmPrologue(void)
+{
+    nisEnterCataclysmStage("Cataclysm\\BTG\\NIS01.btg", 250.0f);
+}
+
+void nisEnterCataclysmSeparation(void)
+{
+    nisEnterCataclysmStage("Cataclysm\\BTG\\NIS02.btg", 200.0f);
+}
+
+/* Retail 004d0850 enables the discharge and starts its first burst. */
+static void nisCataElectricalBolts(nisplaying *nis, nisevent *event)
+{
+    nis->objectsInMotion[event->shipID].electricalBoltsStart =
+        event->param[0] ? event->time : -1.0f;
+}
+
+/* Retail 005448c4 schedules more bursts after the initial 2.5 seconds.
+   Sample the same timing ranges with a local seed so seeks and replays
+   preserve the pattern without consuming the simulation's random stream. */
+static bool32 nisDeckBoltsActive(real32 start, real32 time)
+{
+    udword random = 1u;
+    real32 age = time - start;
+    real32 end = 2.5f;
+
+    if (start < 0.0f || age < 0.0f) return FALSE;
+    while (age >= end)
+    {
+        real32 nextStart;
+        random = random * 69069u + 1013904243u;
+        nextStart = end + 0.4f + random * (0.8f / 4294967296.0f);
+        if (age < nextStart) return FALSE;
+        random = random * 69069u + 1013904243u;
+        end = nextStart + 1.5f + random * (1.5f / 4294967296.0f);
+    }
+    return TRUE;
+}
+
+static void nisCataBeastEffect(nisplaying *nis, nisevent *event)
+{
+    objectmotion *actor = &nis->objectsInMotion[event->shipID];
+    actor->beastHull = (const lodinfo *)event->param[0];
+    actor->beastEffectStart = event->time;
+}
+
+/* Retail draws the discharge along changing polygon edges on each of the
+   deck's mesh objects. Keep the edge sweep and draw depth-tested ribbons
+   so the arcs follow the hull through the cutscene camera cuts. */
+static void nisDrawDeckArc(vector start, vector end, const vector *eye,
+                           unsigned phase, bool32 bright)
+{
+    vector direction, toEye, across;
+    real32 length;
+    const sdword segments = 6;
+    const real32 width = bright ? 2.0f : 1.0f;
+
+    vecSub(direction, end, start);
+    vecSub(toEye, *eye, start);
+    vecCrossProduct(across, direction, toEye);
+    if (vecMagnitudeSquared(across) <= 0.00001f) return;
+    vecNormalize(&across);
+    length = fsqrt(vecMagnitudeSquared(direction));
+
+    for (sdword side = -1; side <= 1; side += 2)
+    {
+        glBegin(GL_TRIANGLE_STRIP);
+        for (sdword segment = 0; segment <= segments; ++segment)
+        {
+            vector center, edge;
+            real32 fraction = (real32)segment / segments;
+            unsigned seed = (phase + (unsigned)segment) * 2654435761u;
+            real32 jitter = (real32)((seed >> 23) & 255u) / 127.5f - 1.0f;
+            real32 offset = segment > 0 && segment < segments ?
+                jitter * min(17.0f, length * 0.08f) : 0.0f;
+
+            vecScalarMultiply(center, direction, fraction);
+            vecAddTo(center, start);
+            vecScalarMultiply(edge, across, offset);
+            vecAddTo(center, edge);
+            vecScalarMultiply(edge, across, side * width * 3.0f);
+            vecAddTo(edge, center);
+            glColor4f(bright ? 0.8f : 0.5f, bright ? 0.8f : 0.5f,
+                      bright ? 1.0f : 0.8f, bright ? 0.8f : 0.4f);
+            glVertex3fv(&center.x);
+            glColor4f(0.4f, 0.4f, 1.0f, 0.0f);
+            glVertex3fv(&edge.x);
+        }
+        glEnd();
+    }
+}
+
+static void nisDrawDeckPartBolts(const polygonobject *part, hmatrix *parent, const vector *eye,
+                                 unsigned phase, sdword lodCount)
+{
+    hmatrix transform;
+    const polygonobject *child;
+    const sdword count = part->nPolygons;
+    const sdword arcCount = min(count, max(2, count / 10));
+    const sdword step = max(1, count / 48);
+
+    hmatMultiplyHMatByHMat(&transform, parent, &part->localMatrix);
+    for (child = part->pDaughter; child; child = child->pSister)
+        nisDrawDeckPartBolts(child, &transform, eye, phase, lodCount);
+
+    for (sdword arc = 0; arc < arcCount; ++arc)
+    {
+        unsigned index = ((phase + lodCount - 1) * step + arc) % (unsigned)count;
+        const polyentry *polygon = &part->pPolygonList[index];
+        const vertexentry *a = &part->pVertexList[polygon->iV0];
+        const vertexentry *b = &part->pVertexList[polygon->iV1];
+        const normalentry *normal = &part->pNormalList[polygon->iFaceNormal];
+        hvector localA = {a->x + normal->x * 2.0f, a->y + normal->y * 2.0f, a->z + normal->z * 2.0f, 1.0f};
+        hvector localB = {b->x + normal->x * 2.0f, b->y + normal->y * 2.0f, b->z + normal->z * 2.0f, 1.0f};
+        hvector deckA, deckB;
+        vector start, end;
+
+        hmatMultiplyHMatByHVec(&deckA, &transform, &localA);
+        hmatMultiplyHMatByHVec(&deckB, &transform, &localB);
+        vecSet(start, deckA.x, deckA.y, deckA.z);
+        vecSet(end, deckB.x, deckB.y, deckB.z);
+        nisDrawDeckArc(start, end, eye, phase + index, arc > arcCount / 4 && arc < arcCount * 3 / 4);
+    }
+}
+
+void nisRenderCataclysmHullBolts(const SpaceObjRotImp *deck, meshdata *mesh, const Camera *camera, real32 time)
+{
+    hmatrix identity = IdentityHMatrix;
+    vector offset, eye;
+    const polygonobject *part;
+    const unsigned phase = (unsigned)(time * 10.0f);
+    const sdword lodCount = deck->staticinfo->staticheader.LOD->nLevels;
+
+    if (mesh->nPolygonObjects <= 0) return;
+    vecSub(offset, camera->eyeposition, deck->posinfo.position);
+    matMultiplyVecByMat(&eye, &offset, &deck->rotinfo.coordsys);
+
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_FOG);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    for (part = &mesh->object[0]; part; part = part->pSister)
+        nisDrawDeckPartBolts(part, &identity, &eye, phase, lodCount);
+    glPopAttrib();
+}
+
+bool32 nisRenderCataclysmSeparationDeck(const SpaceObjRotImp *object, meshdata *mesh, sdword scheme,
+                                          const Camera *camera)
+{
+    const nisplaying *nis = thisNisPlaying;
+    sdword index;
+
+    if (!nis || !singlePlayerCataclysmSeparationNis() || !bitTest(object->flags, SOF_NISShip))
+        return FALSE;
+
+    for (index = 0; index < nis->nObjects; ++index)
+    {
+        const objectmotion *actor = &nis->objectsInMotion[index];
+        bool32 drawBolts;
+        if (actor->spaceobj != object)
+            continue;
+        drawBolts = nisDeckBoltsActive(actor->electricalBoltsStart, nis->timeElapsed);
+        if (!actor->beastHull && !drawBolts)
+            continue;
+
+        if (actor->beastHull && actor->beastHull->nLevels > 0)
+        {
+            const lod *level = &actor->beastHull->level[0];
+            const real32 blend = (nis->timeElapsed - actor->beastEffectStart) / 4.0f;
+            if ((level->flags & LM_LODType) == LT_Mesh && level->pData && blend > 0.0f)
+            {
+                if (blend < 1.0f) meshRender(mesh, scheme);
+                meshRenderBeastOverlay((meshdata *)level->pData, 0, min(blend, 1.0f));
+            }
+            else
+                meshRender(mesh, scheme);
+        }
+        else
+            meshRender(mesh, scheme);
+
+        if (drawBolts)
+            nisRenderCataclysmHullBolts(object, mesh, camera, nis->timeElapsed);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 /*-----------------------------------------------------------------------------
@@ -4479,6 +4686,29 @@ void nisDamageLevelSet(char *directory, char *field, void *dataToFillIn)
     event->param[0] = Real32ToSdword(percentage);
 }
 
+static void nisCataEffectSet(char *directory, char *field, void *parameter)
+{
+    const nisopcode opcode = (nisopcode)(memsize)parameter;
+    const spaceobjpath *path;
+    nisevent *event;
+    sdword enabled;
+
+    if (!singlePlayerCataclysmSeparationNis() || !nisCurrentHeader || nisCurrentObject < 0 ||
+        nisCurrentObject >= nisCurrentHeader->nObjectPaths || sscanf(field, "%d", &enabled) != 1)
+        return;
+    path = &nisCurrentHeader->objectPath[nisCurrentObject];
+    if (path->race != NSR_Generic || strcasecmp(nisCurrentHeader->genericObject[path->type]->name, "bSectMoship"))
+        return;
+
+    event = nisNewEvent(opcode);
+    event->param[0] = enabled != 0;
+    if (opcode == NEO_CataBeastEffect && enabled)
+    {
+        const sdword infected = nisGenericObjectRegister(nisCurrentHeader, "dBeastMothership", "Cataclysm\\Race_Derelict\\");
+        event->param[0] = (memsize)nisCurrentHeader->genericObject[infected]->staticInfo->staticheader.LOD;
+    }
+}
+
 scriptEntry nisScriptTable[] =
 {
     { "with",           nisCurrentObjectSet, NULL},
@@ -4551,6 +4781,8 @@ scriptEntry nisScriptTable[] =
     { "keepMovingAtEnd",nisKeepMovingAtEndSet, NULL},
     { "numberLODs",     nisMinimumLODSet, NULL},
     { "health",         nisDamageLevelSet, NULL},
+    { "ebolts",         nisCataEffectSet, (void *)NEO_CataElectricalBolts },
+    { "beastEffect",    nisCataEffectSet, (void *)NEO_CataBeastEffect },
     { NULL, NULL, 0 }
 };
 
@@ -4606,7 +4838,7 @@ int nisEventSortCB(const void *p1, const void *p2)
     Outputs     :
     Return      : index, in this NIS's registry of the newly loaded generic object.
 ----------------------------------------------------------------------------*/
-static sdword nisGenericObjectRegister(nisheader *header, char *name, bool32 fromRaceDerelict)
+static sdword nisGenericObjectRegister(nisheader *header, char *name, char *ownedDirectory)
 {
     sdword index;
     nisgenericobject *generic;
@@ -4632,12 +4864,36 @@ static sdword nisGenericObjectRegister(nisheader *header, char *name, bool32 fro
     strcat(shipFile, ".shp");
 #ifdef _WIN32
     InitStatDerelictInfoByPath(generic->staticInfo, NUM_DERELICTTYPES + index,
-        fromRaceDerelict ? "Cataclysm\\Race_Derelict\\" :
+        ownedDirectory ? ownedDirectory :
         singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()) ? "Cataclysm\\Misc\\" : "Misc\\", shipFile);
 #else
     InitStatDerelictInfoByPath(generic->staticInfo, NUM_DERELICTTYPES + index, "Misc/", shipFile);
 #endif
     return(header->nGenericObjects - 1);
+}
+
+static void nisPrepareSeparationTextures(const nisheader *header)
+{
+    sdword object;
+    for (object = 0; object < header->nGenericObjects; ++object)
+    {
+        const lodinfo *lods = header->genericObject[object]->staticInfo->staticheader.LOD;
+        sdword level;
+        if (!lods) continue;
+        for (level = 0; level < lods->nLevels; ++level)
+        {
+            const lod *entry = &lods->level[level];
+            const meshdata *mesh = (const meshdata *)entry->pData;
+            sdword index;
+            if ((entry->flags & LM_LODType) != LT_Mesh || !mesh) continue;
+            for (index = 0; index < mesh->nLocalMaterials + mesh->nPublicMaterials; ++index)
+            {
+                const materialentry *material = &mesh->localMaterial[index];
+                if (material->bTexturesRegistered && material->texture)
+                    trPreparePreviewTexture(((const trhandle *)material->texture)[0]);
+            }
+        }
+    }
 }
 
 
@@ -4967,6 +5223,14 @@ nisheader *nisLoad(char *fileName, char *scriptName)
                     type = objPath->race;
                     objPath->race = NSR_Missile;
                 }
+                else if (objPath->race == R2 && singlePlayerCataclysmSeparationNis() &&
+                    !strcasecmp(string, "bSectMoship"))
+                {
+                    /* An animated cutscene actor uses the original combined
+                       lower-deck GEO, separate from the live Genetics Module. */
+                    type = nisGenericObjectRegister(newHeader, string, "Cataclysm\\Race_Beast\\");
+                    objPath->race = NSR_Generic;
+                }
                 else
                 {
                     type = StrToShipType(string);
@@ -4986,9 +5250,9 @@ nisheader *nisLoad(char *fileName, char *scriptName)
                 break;
             case NSR_Derelict:
                 type = StrToDerelictType(string);
-                if (type < 0 && singlePlayerCataclysmPrologue())
+                if (type < 0 && (singlePlayerCataclysmPrologue() || singlePlayerCataclysmSeparationNis()))
                 {
-                    type = nisGenericObjectRegister(newHeader, string, TRUE);
+                    type = nisGenericObjectRegister(newHeader, string, "Cataclysm\\Race_Derelict\\");
                     objPath->race = NSR_Generic;
                 }
                 break;
@@ -5002,7 +5266,7 @@ nisheader *nisLoad(char *fileName, char *scriptName)
                 type = (ShipType)etgEffectCodeLoad(effectPath);
                 break;
             case NSR_Generic:
-                type = nisGenericObjectRegister(newHeader, string, FALSE);
+                type = nisGenericObjectRegister(newHeader, string, NULL);
                 break;
             default:;
 #if NIS_ERROR_CHECKING
@@ -5151,6 +5415,8 @@ foundOne:;
         newHeader->nEvents = 0;
         newHeader->events = NULL;
     }
+    if (singlePlayerCataclysmSeparationNis())
+        nisPrepareSeparationTextures(newHeader);
     return(newHeader);
 }
 

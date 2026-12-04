@@ -18,6 +18,8 @@ typedef struct {
 const SaveGameLayout *saveLayoutClassic(void);
 const SaveGameLayout *saveLayoutCataclysm01(void);
 const SaveGameLayout *saveLayoutCataclysm02(void);
+const SaveGameLayout *saveLayoutCataclysm03(void);
+const SaveGameLayout *saveLayoutTestSphere(void);
 const SaveGameLayout *saveLayoutCurrent(void);
 int saveLayoutSupportsShipCount(unsigned shipCount);
 /* Returns the saved ship-table length, or zero for an unsupported layout. */

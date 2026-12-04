@@ -93,8 +93,17 @@ def convert(root, tools, sky_size=1024):
         # Never link the immutable installer payload/retail receipt into mutable
         # generators: only disposable cache siblings share physical payloads.
         with compact_stage_copies(root/'Development/SetupWork'):
-            return _convert(root,tools,sky_size)
-    return _convert(root,tools,sky_size)
+            result = _convert(root,tools,sky_size)
+    else:
+        result = _convert(root,tools,sky_size)
+    print('Preparing exact ship material mipmaps…', flush=True)
+    converter = Path(tools).resolve()/'ship_texture_dds.exe'
+    output = root/'Development'/'PreparedMaterialMips.bin'
+    if converter.is_file():
+        preparation = subprocess.run([str(converter), 'materialmips', str(root), str(output)], cwd=root)
+        if preparation.returncode:
+            print('Prepared mipmaps unavailable. The renderer will build them on demand.', flush=True)
+    return result
 
 
 def _convert(root, tools, sky_size=1024):
@@ -137,9 +146,10 @@ def _convert(root, tools, sky_size=1024):
     payload=development/'Content' if release else root/'DevelopmentPayload'
     excluded = ()
     if release:
-        from release_content_policy import CATACLYSM_NATIVE_ROOT
+        from release_content_policy import CATACLYSM_NATIVE_ROOT, CATACLYSM_SKY_ROOT
+        from release_ship_art import SHIP_ART_ROOT
         loose_native = Path(CATACLYSM_NATIVE_ROOT).name
-        excluded = (loose_native,)
+        excluded = (loose_native, Path(CATACLYSM_SKY_ROOT).name, Path(SHIP_ART_ROOT).name)
         # Setup installs these packages separately. Clear copies left in a
         # previous conversion checkpoint before the HW1 document migration.
         discard(output/loose_native,work)

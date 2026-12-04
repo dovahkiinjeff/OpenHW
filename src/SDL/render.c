@@ -30,6 +30,7 @@
 #include "Demo.h"
 #include "Dock.h"
 #include "CataclysmShips.h"
+#include "CataclysmCampaign.h"
 #include "FastMath.h"
 #include "File.h"
 #include "font.h"
@@ -1774,14 +1775,6 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
 #if DISABLE_RANDOM_STARS
     bDrawStars = FALSE;
 #endif
-    if (modernMissionBackdropActive())
-    {
-        /* The directional artwork already contains its deliberately placed
-           high-density star field. Keep the authentic BTG dome beneath it,
-           but avoid the additional procedural point-star layer so the image
-           remains clean and its authored bright star dominates light seeding. */
-        bDrawStars = FALSE;
-    }
 
     glGetFloatv(GL_PROJECTION_MATRIX, projection);
 
@@ -1802,7 +1795,11 @@ void rndBackgroundRender(real32 radius, Camera* camera, bool32 bDrawStars)
     trClearCurrent();
     glBindTexture(GL_TEXTURE_2D, 0);
     rndTextureEnable(FALSE);
-    if (bDrawStars && gameIsRunning && !remasteredBackdropActive())
+    /* Cataclysm's classic backdrops use modern lighting metadata too. Keep
+       their orientation stars whenever the native star catalog isn't drawn. */
+    if (bDrawStars && gameIsRunning && !remasteredBackdropActive() &&
+        (!modernMissionBackdropActive() ||
+         (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()))))
     {
         /* Render the procedural orientation field as soft camera-facing
            micro-quads.  This fully replaces the old GL_POINTS path so there
@@ -3291,7 +3288,8 @@ void rndMainViewRenderFunction(Camera *camera)
         }
     }
 
-    if (bitTest(universe.mainCameraCommand.ccMode,CCMODE_PILOT_SHIP))
+    if (bitTest(universe.mainCameraCommand.ccMode,CCMODE_PILOT_SHIP) ||
+        cataCampaignCameraChaseShip(&universe.mainCameraCommand))
     {
         cameraFloating = FALSE;
         cameraOffset[0] = cameraOffset[1] = cameraOffset[2] = 0.0f;
@@ -3825,6 +3823,22 @@ dontdraw:
                                             spaceobj->renderedLODs |= (1 << spaceobj->currentLOD);
 
                                             HW_RENDER_CPU_SET(HWRenderCpuShipEffects);
+                                            if (bitTest(ship->specialFlags2, SPECIAL_2_CataInfectionActive))
+                                            {
+                                                real32 infectionProgress;
+                                                bool32 arcs;
+                                                const lodinfo *infected = cataBeastInfectionVisual(ship, &infectionProgress, &arcs);
+                                                if (infected && infected->nLevels > 0)
+                                                {
+                                                    const lod *infectedLevel = &infected->level[min(ship->currentLOD, infected->nLevels - 1)];
+                                                    if (infectionProgress > 0.0f &&
+                                                        (infectedLevel->flags & LM_LODType) == LT_Mesh && infectedLevel->pData)
+                                                        meshRenderBeastOverlay(infectedLevel->pData, 1, infectionProgress);
+                                                    if (arcs)
+                                                        nisRenderCataclysmHullBolts((SpaceObjRotImp *)ship,
+                                                            (meshdata *)level->pData, camera, universe.totaltimeelapsed);
+                                                }
+                                            }
                                             //navlights
                                             if (!bitTest(spaceobj->flags, SOF_Cloaked))
                                             {
@@ -4129,7 +4143,9 @@ renderDefault:
                                             meshSetAsteroidMotionOwner(spaceobj);
                                         else if (spaceobj->objtype == OBJ_DerelictType)
                                             meshSetDerelictMotionOwner(spaceobj);
-                                        meshRender((meshdata *)level->pData,colorScheme);
+                                        if (spaceobj->objtype != OBJ_DerelictType ||
+                                            !nisRenderCataclysmSeparationDeck((SpaceObjRotImp *)spaceobj, (meshdata *)level->pData, colorScheme, camera))
+                                            meshRender((meshdata *)level->pData,colorScheme);
                                         if (spaceobj->objtype == OBJ_AsteroidType || spaceobj->objtype == OBJ_DerelictType)
                                             meshSetEngineMaterialOwner(NULL);
                                     }

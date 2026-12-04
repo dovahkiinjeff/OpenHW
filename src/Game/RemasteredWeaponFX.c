@@ -19,6 +19,7 @@
 #include "NativeGunPosePolicy.h"
 #include "WeaponGateLimiter.h"
 #include "CataclysmWeaponFx.h"
+#include "TestSphereShipFx.h"
 #ifdef HW_ENABLE_D3D12_BACKEND
 #include "ModernGraphics.h"
 #endif
@@ -314,6 +315,7 @@ void rmWeaponFxDiagnosticShot(Ship *ship,Gun *gun,bool32 visible)
 }
 bool32 rmWeaponFxProjectileAvailable(const Ship *ship,Gun *gun)
 {
+    if (ship && ship->shiptype == TestSphereShip) return testSphereFxAvailable();
     float scale; RmFxMapping *m=mappingFor(ship,gun,&scale);
     return m && m->projectile!=RMFX_NONE;
 }
@@ -361,6 +363,7 @@ bool32 rmFxShipDeath(Ship *ship)
 }
 bool32 rmWeaponFxMuzzle(Ship *ship,Gun *gun,const vector *position,const vector *direction)
 {
+    if (ship && ship->shiptype == TestSphereShip && testSphereFxAvailable()) return TRUE;
     if(ship&&gun&&gun->gunstatic&&rmPresentationOwnsGunFx(ship,gun->gunstatic->gunindex))return TRUE;
     float scale; RmFxMapping *m=mappingFor(ship,gun,&scale); int slot; unsigned int index;
     vector relative,zero={0,0,0};
@@ -561,6 +564,8 @@ bool32 rmWeaponFxDrawBullet(Bullet *bullet,Camera *camera)
     float scale,beamLength=0,age=bullet->timelived; vector zero={0,0,0},origin=bullet->posinfo.position,direction=bullet->bulletheading;
     RmFxMapping *m;
     if(!RMFX_ENABLED || !etgBulletEffectsEnabled || bullet->bulletType==BULLET_SpecialBurst) return FALSE;
+    if (bullet->owner && bullet->owner->shiptype == TestSphereShip && bullet->bulletType == BULLET_Beam)
+        return testSphereFxDrawBeam(bullet, camera);
     m=mappingFor(bullet->owner,bullet->gunowner,&scale);
     if(!m || m->projectile==RMFX_NONE) return FALSE;
     if(bullet->bulletType==BULLET_Beam) {
@@ -741,6 +746,7 @@ bool32 rmFxDrawResourceDust(DustCloud *dust,Camera *camera)
 void rmWeaponFxDrawTransient(Camera *camera)
 {
     rmPresentationDraw(camera);
+    if (RMFX_ENABLED && etgFireEffectsEnabled) testSphereFxDrawMuzzles(camera);
     if(rmWeaponFxDiagnosticsEnabled) {
         Node *node;
         for(node=universe.ShipList.head;node;node=node->next) {
@@ -800,6 +806,7 @@ void rmWeaponFxDrawTransient(Camera *camera)
     }
 }
 void rmWeaponFxReset(void) {
+    testSphereFxReset();
     rmPresentationReset();
     meshNativeVisualStopPresentation(NULL);
     if(diagnosticFile) { fputs("# transient reset\n",diagnosticFile); fflush(diagnosticFile); }
@@ -807,6 +814,7 @@ void rmWeaponFxReset(void) {
 }
 void rmWeaponFxShutdown(void)
 {
+    testSphereFxShutdown();
     if(uploaded) glDeleteTextures(header->textures,textures);
     if(package) memFree(package);
     package=NULL; header=NULL; attempted=uploaded=0; memset(textures,0,sizeof(textures)); rmWeaponFxReset();

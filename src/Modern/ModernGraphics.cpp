@@ -3314,6 +3314,9 @@ int requestedFrameGenerationMode = HW_MODERN_FRAME_GENERATION_OFF;
 // DLSS Super Resolution, DLAA and Ray Reconstruction remain independent.
 constexpr bool nvidiaFrameGenerationPresentationEnabled = false;
 bool frameGenerationInputsReady = false;
+int sceneWarmupMode = HW_SCENE_WARMUP_OFF;
+bool sceneWarmupPending = false;
+bool sceneWarmupSkyRetry = false;
 bool frameGenerationRequestChanged = false;
 int frameGenerationFrameProvider = HW_MODERN_FRAME_GENERATION_OFF;
 const char *frameGenerationInputReason = "Waiting for a rendered game scene.";
@@ -7756,15 +7759,15 @@ extern "C" int hwModernGraphicsCaptureOpenGLFrame(void)
 #endif
 }
 
-extern "C" int hwModernGraphicsRenderMissionSky(
-    unsigned int textureName, float fade)
+extern "C" int hwModernGraphicsRenderMissionSkyPair(
+    unsigned int textureName, unsigned int north, unsigned int south, float fade)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if(hwlegacyd3d11::active())return hwglRecordMissionSky(static_cast<GLuint>(textureName),fade);
+    if (hwlegacyd3d11::active()) return hwglRecordMissionSkyPair(textureName, north, south, fade);
     if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen)
         return 0;
     const int recorded =
-        hwglRecordMissionSky(static_cast<GLuint>(textureName), fade);
+        hwglRecordMissionSkyPair(textureName, north, south, fade);
     if (recorded)
     {
         presenter.missionSkyTextureName = textureName;
@@ -7773,9 +7776,16 @@ extern "C" int hwModernGraphicsRenderMissionSky(
     return recorded;
 #else
     (void)textureName;
+    (void)north;
+    (void)south;
     (void)fade;
     return 0;
 #endif
+}
+
+extern "C" int hwModernGraphicsRenderMissionSky(unsigned int textureName, float fade)
+{
+    return hwModernGraphicsRenderMissionSkyPair(textureName, 0, 0, fade);
 }
 
 extern "C" unsigned int hwModernGraphicsCreateBackgroundProgram(const void *bytes, size_t size)
@@ -8365,6 +8375,27 @@ extern "C" void hwModernGraphicsBeginAudioWork(void (*function)(void))
     },&audioFrameWork);
 }
 
+extern "C" void hwModernGraphicsSetSceneWarmup(int mode)
+{
+    const bool finish = sceneWarmupMode != HW_SCENE_WARMUP_OFF && mode == HW_SCENE_WARMUP_OFF;
+    sceneWarmupMode = mode;
+    sceneWarmupPending = false;
+    sceneWarmupSkyRetry = mode != HW_SCENE_WARMUP_OFF;
+    if (!finish || !presenter.active || !waitForSubmittedWork()) return;
+#if defined(HW_ENABLE_D3D12_BACKEND)
+    hwmodern::raytracingReleaseCompletedStaging();
+#endif
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+    for (unsigned int slot = 0; slot < frameBufferCount; ++slot)
+        hwlegacyd3d12::releaseFrameResources(slot);
+#endif
+}
+
+extern "C" int hwModernGraphicsSceneWarmupPending(void)
+{
+    return presenter.active && sceneWarmupPending;
+}
+
 extern "C" void hwModernGraphicsEndFrame(void)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
@@ -8522,6 +8553,13 @@ extern "C" void hwModernGraphicsEndFrame(void)
     bool rayReconstructionEligibleThisFrame=false;
     double dxrRecordMilliseconds=0;
     DWORD rayWorkerId=0,postWorkerId=0;
+#if defined(HW_ENABLE_D3D12_BACKEND)
+    hwmodern::RaytracingWarmup warmup;
+    warmup.adjacentView = sceneWarmupMode == HW_SCENE_WARMUP_ADJACENT;
+    warmup.pending = sceneWarmupSkyRetry && presenter.worldFrameCaptured &&
+        deferRayUntilSkyReady && hwmodern::raytracingActive();
+    sceneWarmupSkyRetry = false;
+#endif
     // The scene, emitter arrays and descriptor ranges are immutable until join.
     // Frame-slot fences were already waited before these allocators are reset.
     hwmodern::FrameJob rayJob(rayPreparationWorker,[&] {
@@ -8539,7 +8577,8 @@ extern "C" void hwModernGraphicsEndFrame(void)
             hwmodern::raytracingSetRayReconstructionEnabled(rayReconstructionEligibleThisFrame);
             rayOverlayActive=hwmodern::raytracingRecord(frame.rayCommands.Get(),rayEnvironmentResource,
                 mapLightEmitters.data(),static_cast<unsigned>(mapLightEmitters.size()),
-                dynamicLightEmitters.data(),static_cast<unsigned>(dynamicLightEmitters.size()));
+                dynamicLightEmitters.data(),static_cast<unsigned>(dynamicLightEmitters.size()),
+                sceneWarmupMode != HW_SCENE_WARMUP_OFF ? &warmup : nullptr);
             dxrRecordMilliseconds=std::chrono::duration<double,std::milli>(performanceClockNow()-started).count();
             if (gpuTimingActive) frame.rayCommands->EndQuery(presenter.timestampQueryHeap.Get(),
                 D3D12_QUERY_TYPE_TIMESTAMP,gpuQueryBase+2u);
@@ -8759,6 +8798,9 @@ extern "C" void hwModernGraphicsEndFrame(void)
         logFailure("recording ray tracing worker commands",E_FAIL);
         presenter.active=false;presenter.visiblePresenter=false;return;
     }
+#if defined(HW_ENABLE_D3D12_BACKEND)
+    sceneWarmupPending = sceneWarmupMode != HW_SCENE_WARMUP_OFF && warmup.pending;
+#endif
     HW_RENDER_CPU_SET(HWRenderCpuSubmitSetup);
     result=presenter.commandList->Close();
     if (FAILED(result)) {logFailure("closing raster commands",result);presenter.active=false;presenter.visiblePresenter=false;return;}
@@ -9294,6 +9336,12 @@ if (benchmark.recording)
         presenter.cpuRecordStageMilliseconds += cpuRecordStageMs;
 #if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
         presenter.cpuRenderTimings.add(renderCpuFrame, cpuRecordStageMs, postTimes, dxrRecordMilliseconds);
+        const double frameMs = milliseconds(cpuFrameFinished - presenter.cpuFrameStarted);
+        if (presenter.worldFrameCaptured && sceneWarmupMode == HW_SCENE_WARMUP_OFF && frameMs >= 50.0)
+            HW_DIAG_FPRINTF(stderr, "[RenderHitch] frame=%llu total=%.2f fence=%.2f record=%.2f replay=%.2f ray=%.2f post=%.2f present=%.2f\n",
+                frame.submittedFrameId, frameMs, presenter.cpuFrameFenceWaitMilliseconds, cpuRecordStageMs,
+                milliseconds(renderCpuFrame.elapsed[HWRenderCpuRasterReplay]), dxrRecordMilliseconds,
+                milliseconds(postTimes.total), milliseconds(cpuPresentFinished - cpuQueueExecuteFinished));
 #endif
         presenter.cpuQueueExecuteMilliseconds += milliseconds(
             cpuQueueExecuteFinished - cpuQueueExecuteStarted);
@@ -10821,6 +10869,7 @@ extern "C" void hwModernGraphicsSetGodRayWorldSource(
 extern "C" void hwModernGraphicsSetMissionSkyLighting(
     int, int, const float[3], const float[3], const float[3]) {}
 extern "C" int hwModernGraphicsRenderMissionSky(unsigned int, float) { return 0; }
+extern "C" int hwModernGraphicsRenderMissionSkyPair(unsigned int, unsigned int, unsigned int, float) { return 0; }
 extern "C" int hwModernGraphicsRenderBackgroundStars(unsigned int, const float *, unsigned int, float) { return 0; }
 extern "C" int hwModernGraphicsCaptureOpenGLBackground(
     int, float, float, const float[16], const float[16]) { return 0; }
@@ -10834,6 +10883,8 @@ extern "C" int hwModernGraphicsFlushOpenGLFrame(unsigned int, unsigned int)
 extern "C" void hwModernGraphicsBeginAudioWork(void (*function)(void)) { if(function) function(); }
 extern "C" void hwModernGraphicsWaitAudioWork(void) {}
 extern "C" void hwModernGraphicsEndFrame(void) {}
+extern "C" void hwModernGraphicsSetSceneWarmup(int) {}
+extern "C" int hwModernGraphicsSceneWarmupPending(void) { return 0; }
 extern "C" void hwModernGraphicsShutdown(void) {}
 extern "C" void hwModernBenchmarkRequest(void) {}
 extern "C" void hwModernBenchmarkCpuBegin(unsigned int) {}

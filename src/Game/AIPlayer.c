@@ -842,7 +842,7 @@ void aiplayerUpdateAll(void)
     {
         if (singlePlayerGame)
         {
-            if (singlePlayerGameInfo.hyperspaceState != NO_HYPERSPACE)
+            if (singlePlayerGameInfo.hyperspaceState != NO_HYPERSPACE || singlePlayerCataclysmSeparationNis())
             {
                 return;
             }

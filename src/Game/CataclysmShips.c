@@ -75,7 +75,8 @@ void cataShipLoadEconomy(ShipStaticInfo *info,const char *directory,const char *
 static void cataShipSupportUsage(Ship *ship,Player *player,bool32 outside,sdword *used,sdword *provided)
 {
     Node *node;
-    if(bitTest(ship->flags,SOF_Dead) || bitTest(ship->specialFlags2,SPECIAL_2_CataScriptControlled))return;
+    if(bitTest(ship->flags,SOF_Dead) ||
+       bitTest(ship->specialFlags2,SPECIAL_2_CataScriptControlled|SPECIAL_2_CataControlWithheld))return;
     if(ship->playerowner==player){
         CataShipEconomy *economy=&economies[ship->shiprace][ship->shiptype];
         *used+=economy->supportRequired;
@@ -87,7 +88,9 @@ static void cataShipSupportUsage(Ship *ship,Player *player,bool32 outside,sdword
 static void cataExcludeScriptTotals(Ship *ship,Player *player,ShipType type,sdword *total,sdword *ofType)
 {
     Node *node;
-    if(ship->playerowner==player && bitTest(ship->specialFlags2,SPECIAL_2_CataScriptControlled)){
+    if(ship->playerowner==player &&
+       bitTest(ship->specialFlags2,SPECIAL_2_CataScriptControlled) &&
+       bitTest(ship->specialFlags2,SPECIAL_2_InUnitCaps)){
         --*total;if(ship->shiptype==type)--*ofType;
     }
     if(ship->shipsInsideMe)for(node=ship->shipsInsideMe->insideList.head;node;node=node->next)
@@ -282,6 +285,10 @@ void cataPreloadMissionShipColors(void)
         case MISSION_CATA_3_ECCLESIAM:
             /* Mission 3's pirate team callbacks apply paint 5 after loading. */
             cataPreloadShipColors(R2, MinelayerCorvette, 1u << 5);
+            break;
+        case MISSION_CATA_4_TEL_SECTOR:
+            /* The original pHeavyCruiser initializer applies paint 5 after loading. */
+            cataPreloadShipColors(R2, HeavyCruiser, 1u << 5);
             break;
         default:
             break;

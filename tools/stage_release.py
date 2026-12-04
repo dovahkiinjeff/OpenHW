@@ -17,16 +17,24 @@ def defaults(text):
 
 def stage(repo, profile, destination, normal_build=None, diagnostic_build=None, tools_dir=None,
           version=None, launcher=None, updater=None):
-    from release_content_policy import RUNTIME_SUPPLIED, verify_profile
+    from release_content_policy import RUNTIME_SUPPLIED, require_cataclysm_sky, verify_profile
     repo,profile,destination=map(lambda p:Path(p).resolve(),(repo,profile,destination))
     if version is None:version=json.loads((repo/'updates/stable.json').read_text())['latest']
     from openhw_updater import version_key
     version_key(version)
     inventory=verify_profile(profile)
+    require_cataclysm_sky(inventory)
     if not launcher or not updater:raise ValueError('Fresh releases require explicit Launcher.exe and Updater.exe inputs')
     launcher,updater=Path(launcher).resolve(strict=True),Path(updater).resolve(strict=True)
     if destination.exists() and any(destination.iterdir()):raise ValueError('Release staging directory must be empty')
     if destination==profile or destination.is_relative_to(profile):raise ValueError('Never stage inside release input')
+    build=repo/'out/build'
+    normal=Path(normal_build) if normal_build else build/'release-no-diagnostics/Release'
+    diag=Path(diagnostic_build) if diagnostic_build else build/'deploy-x64-clean/Release'
+    imports=Path(tools_dir) if tools_dir else repo/'out/import-tools'
+    converter=normal/'ship_texture_dds.exe'
+    if not converter.is_file() or 'materialmips'.encode('utf-16le') not in converter.read_bytes():
+        raise ValueError('Build ship_texture_dds with material mip preparation for this release')
     destination.mkdir(parents=True,exist_ok=True);dev=destination/'Development';dev.mkdir()
     for category in ('Content','Authored'):
         for row in inventory['files']:
@@ -36,10 +44,6 @@ def stage(repo, profile, destination, normal_build=None, diagnostic_build=None, 
     shutil.copyfile(profile/'content-inventory.json',dev/'content-inventory.json')
     shutil.copyfile(profile/'event-edits.json',dev/'event-edits.json')
     shutil.copyfile(profile/'mission-authoring.json',dev/'mission-authoring.json')
-    build=repo/'out/build'
-    normal=Path(normal_build) if normal_build else build/'release-no-diagnostics/Release'
-    diag=Path(diagnostic_build) if diagnostic_build else build/'deploy-x64-clean/Release'
-    imports=Path(tools_dir) if tools_dir else repo/'out/import-tools'
     runtime=dev/'Runtime';runtime.mkdir()
     shutil.copyfile(normal/'HomeworldModern.exe',runtime/'OpenHW.exe')
     shutil.copyfile(diag/'HomeworldModern.exe',runtime/'OpenHW-Daignostics.exe')
@@ -86,8 +90,9 @@ def stage(repo, profile, destination, normal_build=None, diagnostic_build=None, 
     if runtime.resolve().parent!=dev.resolve() or runtime.name!='Runtime':raise ValueError('Unsafe staging cleanup')
     shutil.rmtree(runtime)
     tools=dev/'SetupTools';tools.mkdir()
-    for name in ('bc6h_encode.exe','ship_texture_dds.exe','DirectXTex.dll','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'):
+    for name in ('bc6h_encode.exe','DirectXTex.dll','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'):
         shutil.copyfile(imports/name,tools/name)
+    shutil.copyfile(converter,tools/converter.name)
     for name in ('remastered_asset_reader.dll','OpenHWAssetCheck.exe'):shutil.copyfile(diag/name,tools/name)
     from openhw_ship_definitions import reviewed_bindings
     (tools/'native-bindings.json').write_text(json.dumps(reviewed_bindings(repo/'src/Game/NativeVisualEvents.c'),indent=2))

@@ -476,7 +476,29 @@ void present(bool swapFrame) {
   // never inherit ship/UI face culling from the caller.
   if(c.type==RasterCommand::Draw&&!c.gpuFixedFunctionEnabled)drawState.cullFace=false;
   states(drawState);
-  if(c.type==RasterCommand::MissionSky){DrawData sky={};memcpy(&sky,c.skyConstants,sizeof(c.skyConstants));context->UpdateSubresource(drawBuffer.Get(),0,nullptr,&sky,0,0);context->IASetInputLayout(nullptr);context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);context->VSSetShader(skyVS.Get(),nullptr,0);context->PSSetShader(skyPS.Get(),nullptr,0);ID3D11ShaderResourceView *view=texture(c.state.texture);context->PSSetShaderResources(0,1,&view);context->Draw(3,0);continue;}
+  if(c.type==RasterCommand::MissionSky){
+   auto *packed=texture(c.state.texture);
+   if(!packed) continue;
+   auto optionalSky=[](GLuint name) -> ID3D11ShaderResourceView * {
+    auto it=gTextures.find(name);
+    if(it==gTextures.end() || it->second.skyUploadFailed) return nullptr;
+    auto *view=texture(name);
+    if(!view) it->second.skyUploadFailed=true;
+    return view;
+   };
+   auto *north=c.skyNorthTexture ? optionalSky(c.skyNorthTexture) : nullptr;
+   auto *south=north ? optionalSky(c.skySouthTexture) : nullptr;
+   const bool split=north && south;
+   float constants[16];
+   memcpy(constants,c.skyConstants,sizeof(constants));
+   constants[12]=split ? 1.0f : 0.0f;
+   DrawData sky={};memcpy(&sky,constants,sizeof(constants));
+   context->UpdateSubresource(drawBuffer.Get(),0,nullptr,&sky,0,0);
+   context->IASetInputLayout(nullptr);context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+   context->VSSetShader(skyVS.Get(),nullptr,0);context->PSSetShader(skyPS.Get(),nullptr,0);
+   ID3D11ShaderResourceView *views[]={split ? north : packed, split ? south : packed};
+   context->PSSetShaderResources(0,2,views);context->Draw(3,0);continue;
+  }
   prepareDraw(c);ID3D11ShaderResourceView*shadow=shadowView.Get();context->PSSetShaderResources(4,1,&shadow);ID3D11SamplerState*ss=shadowSampler.Get();context->PSSetSamplers(1,1,&ss);
   context->IASetInputLayout(layout.Get());context->IASetPrimitiveTopology(c.topology);context->VSSetShader(vertexShader.Get(),nullptr,0);context->PSSetShader(pixelShader.Get(),nullptr,0);
   drawGeometry(c);

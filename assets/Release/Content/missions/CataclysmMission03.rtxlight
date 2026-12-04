@@ -1,7 +1,7 @@
 RTXMISSIONLIGHTING 5
 missionTuning 0 100
 missionTuning 1 100
-missionTuning 2 110
+missionTuning 2 125
 missionTuning 3 100
 missionTuning 4 120
 missionTuning 5 65
@@ -12,15 +12,15 @@ missionTuning 12 100
 missionTuning 13 100
 enabled 1
 sourceValid 1
-direction 0.265025258 0.939475954 0.217132822
+direction 0.620176733 0.743667662 0.249678537
 sunIntensity 1
-godRayStrength 3.099998
+godRayStrength 1.54999948
 godRayColorOverride 0
 godRayColor 1 1 1
-sourceColorScale 3.5345912 0.967361748 0
+sourceColorScale 3.5345912 3.0273931 2.58981061
 ambientEnabled 1
-ambientScale 1
+ambientScale 0.200000003
 ambientColorOverride 1
-ambientColor 3.1949687 1.88271558 0.542541802
+ambientColor 1.7249316 2.62489581 3.97484279
 replaceMapLights 0
 lightCount 0

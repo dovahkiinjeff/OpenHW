@@ -1,0 +1,13 @@
+/* Host ID, owned SHP name, display name, retail ID, Beast race. */
+CATA_BEAST_SHIP(CataGeneticsModule,"dBeastMothership","Genetics Module",130,0)
+CATA_BEAST_SHIP(CataEcclesiamInfected,"dEcclesiamInfected","Infected Clee-San",141,0)
+CATA_BEAST_SHIP(CataBeastRecon,"bRecon","Beast Recon",33,1)
+CATA_BEAST_SHIP(CataBeastAcolyte,"bAcolyte","Beast Acolyte",34,1)
+CATA_BEAST_SHIP(CataBeastInterceptor,"bInterceptor","Beast Interceptor",35,1)
+CATA_BEAST_SHIP(CataBeastACV,"bACV","Beast ACV",38,1)
+CATA_BEAST_SHIP(CataBeastIonArray,"bIonArrayFrigate","Beast Ion Array Frigate",44,1)
+CATA_BEAST_SHIP(CataBeastHeavyCruiser,"bHeavyCruiser","Beast Heavy Cruiser",46,1)
+CATA_BEAST_SHIP(CataBeastRammingFrigate,"bRammingFrigate","Beast Ramming Frigate",48,1)
+CATA_BEAST_SHIP(CataBeastWorker,"bWorker","Beast Worker",49,1)
+CATA_BEAST_SHIP(CataBeastProcessor,"bProcessor","Beast Processor",51,1)
+CATA_BEAST_SHIP(CataBeastMissileCorvette,"bMissileCorvette","Beast Missile Corvette",59,1)

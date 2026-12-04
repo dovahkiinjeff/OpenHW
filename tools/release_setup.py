@@ -80,8 +80,9 @@ def verify_payload(root):
 def install(root,selected):
     from portable_setup import collection_paths,import_sources,sha256
     from portable_convert import convert
+    from release_ship_art import install_ship_art, prepare_beam
     validate_destination(root)
-    collection_paths(selected)  # Reject an invalid selection before changing runtime files.
+    remastered, _ = collection_paths(selected)  # Reject an invalid selection before changing runtime files.
     manifest=verify_payload(root);dev=root/'Development'
     begin_install(root)
     from release_compact import import_compact
@@ -103,8 +104,11 @@ def install(root,selected):
     ensure_sky_lighting(root,selected=selected)
     from release_mission_authoring import verify_published_missions
     authored=verify_published_missions(dev/'Content/missions',root)
-    from release_content_policy import install_cataclysm_native
+    from release_content_policy import install_cataclysm_native, install_cataclysm_sky
     install_cataclysm_native(root)
+    install_cataclysm_sky(root)
+    install_ship_art(root)
+    prepare_beam(root,remastered)
     (dev/'installed-mission-authoring.json').write_text(json.dumps(authored,indent=2))
     result['authoredMaps']=authored['maps'];result['authoredLighting']=authored['lighting']
     result.update(schema=1,status='ready',version=payload_version(root),archive='OpenHW-HW1.obig',sha256=sha256(root/'OpenHW-HW1.obig'))

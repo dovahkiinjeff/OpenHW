@@ -22,6 +22,7 @@
 #include "Tutor.h"
 #include "Tweak.h"
 #include "Universe.h"
+#include "WeaponSandbox.h"
 
 
 #define DEBUG_CAMERACOMMAND     0
@@ -142,6 +143,9 @@ Ship  *pShip;
 long  i;
 vector   Vect, LookAt;
 
+   /* Free camera focus is valid throughout the arena, including before the
+      first ship is placed or while framing a ship on another team. */
+   if (weaponSandboxActive()) return TRUE;
 
    pPlayer = universe.curPlayerPtr;
    LookAt = entry->remembercam.lookatpoint;
@@ -652,6 +656,29 @@ void CameraChase(CameraCommand *cameracommand,real32 zoomfactor)
     static float angSpeed = 0.0f, decSpeed = 0.0f;
     static float xSpeed = 0.0f, ySpeed = 0.0f, zSpeed = 0.0f;
     static float eyeXSpeed = 0.0f, eyeYSpeed = 0.0f, eyeZSpeed = 0.0f;
+    Ship *chasedShip;
+
+    if (cataCampaignCameraApplyCleeSanShot(cameracommand))
+    {
+        angSpeed=decSpeed=xSpeed=ySpeed=zSpeed=0.0f;
+        eyeXSpeed=eyeYSpeed=eyeZSpeed=0.0f;
+        return;
+    }
+    chasedShip = cataCampaignCameraChaseShip(cameracommand);
+
+    if (chasedShip && chasedShip->shiptype == CataEcclesiam)
+    {
+        /* 0042cc80 uses the owned dEcclesiam pilot offset in ship space. */
+        Camera *camera = &cameracommand->actualcamera;
+        vector offset = {-64.0f, 0.0f, 125.0f};
+        vector worldOffset, heading;
+        matMultiplyMatByVec(&worldOffset, &chasedShip->rotinfo.coordsys, &offset);
+        matGetVectFromMatrixCol3(heading, chasedShip->rotinfo.coordsys);
+        vecAdd(camera->eyeposition, chasedShip->posinfo.position, worldOffset);
+        vecAdd(camera->lookatpoint, camera->eyeposition, heading);
+        matGetVectFromMatrixCol1(camera->upvector, chasedShip->rotinfo.coordsys);
+        return;
+    }
 
     if (cameracommand->dontUseVelocityPredInChase == TRUE)
     {

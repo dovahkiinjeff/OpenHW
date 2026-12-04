@@ -7,6 +7,8 @@
 #include <cwctype>
 #include <string>
 #include <vector>
+#include <cctype>
+#include <stdexcept>
 
 using namespace DirectX;
 
@@ -115,10 +117,24 @@ bool makeNormal(const Image &source, unsigned int targetWidth,
 }
 } // namespace
 
+#include "prepare_material_mips.inc"
+
 int wmain(int argc, wchar_t **argv)
 {
     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     (void)comResult;
+    if (argc == 4 && std::wstring(argv[1]) == L"materialmips")
+    {
+        try { MaterialMipImporter{}.run(argv[2], argv[3]); return 0; }
+        catch (const std::exception &error)
+        {
+            std::filesystem::path temporary = argv[3];
+            temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".pending";
+            DeleteFileW(temporary.c_str());
+            std::fprintf(stderr, "%s\n", error.what());
+            return 6;
+        }
+    }
     if (argc == 4 && std::wstring(argv[1]) == L"coloronly")
     {
         ScratchImage color;

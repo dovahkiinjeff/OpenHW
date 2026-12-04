@@ -52,6 +52,7 @@
     funcEntry1(setWaitSpan, EVT_Void, partSetWaitspan, EVT_Float)
     funcEntry1(setWaitSpanDist, EVT_Void, partSetWaitspanDist, EVT_Float)
     funcEntry1(setLength, EVT_Void, partSetLength, EVT_Float)
+    funcEntry2(setBeamCurve, EVT_Void, partSetBeamCurve, EVT_Float, EVT_Int)
     funcEntry1(setLengthDist, EVT_Void, partSetLengthDist, EVT_Float)
     funcEntry1(setDeltaLength, EVT_Void, partSetDeltaLength, EVT_Float)
     funcEntry1(setDeltaLengthDist, EVT_Void, partSetDeltaLengthDist, EVT_Float)

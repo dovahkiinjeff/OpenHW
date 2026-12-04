@@ -382,6 +382,7 @@ void   rmAddTechToPlayer(struct Player *player, udword techlevel)
 ----------------------------------------------------------------------------*/
 bool32 rmCanBuildShip(Player *player, ShipType type)
 {
+    if (type == TestSphereShip) return FALSE;
 
     if (bitTest(player->researchinfo.techstat->TechNeededToBuildShip[type], RM_Disabled))
     {

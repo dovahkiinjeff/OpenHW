@@ -1,13 +1,14 @@
-# OpenHW 1.1.15
+# OpenHW
 
-**Latest release:** [OpenHW 1.4.4](RELEASE_NOTES_1.4.4.md). Existing players can update in place through Launcher. For a new installation, use the full installer in a new writable folder.
+**Latest release:** [OpenHW 1.4.5](RELEASE_NOTES_1.4.5.md). Existing players can use **Update Now** in Launcher. For a new installation, run the full installer in a new writable folder and select your owned Homeworld Remastered Collection.
 
-> [!IMPORTANT]
-> **New baseline:** download and run the complete 1.1.15 installer, or choose Update now in Launcher. Select an existing OpenHW folder to replace its program files while preserving player files. An owned Collection is required for new or older-data imports. Earlier patch-chain and separate-folder instructions below are historical and superseded by the [1.1.15 notes](docs/RELEASE_NOTES_1.1.15.md).
+To play Cataclysm, choose **Select Cata Data Path** on Launcher’s main screen and select the folder containing your owned Cataclysm or Emergence copy of `cataclysm.big`. OpenHW 1.4.5 includes Cataclysm Missions 1–4.
 
 [![OpenHW](assets/UI/startup_splash.png)](https://github.com/dovahkiinjeff/OpenHW/releases/latest)
 
-[**Download the complete OpenHW 1.4.4 installer**](https://openhw.tech/downloads/v1.4.4/OpenHW-Setup.exe) · [Release and source](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4.4) · [Contributors](https://openhw.tech/#/contributors)
+[**Download the complete OpenHW 1.4.5 installer**](https://openhw.tech/downloads/v1.4.5/OpenHW-Setup.exe) · [Release and source](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4.5) · [Contributors](https://openhw.tech/#/contributors)
+
+The following sections document earlier OpenHW releases and development features.
 
 **The full 1.1.1 installer requires a fresh installation in a separate folder. Do not apply the old 1.0 patch chain to it.** Put OpenHW-Setup.exe in the new folder, select your owned Homeworld Remastered Collection, and let setup build the game there. Your old installation, saves and settings are not overwritten. Launcher.exe and Updater.exe are included.
 
@@ -375,11 +376,11 @@ Read the [editing guide](docs/EDITING_GUIDE.md), [modding guide](docs/MODDING.md
 
 Download **OpenHW-1.0.5-Source.zip** for the full cumulative working source from 1.0 through 1.0.5, including shaders, importers, tools, tests, reviewed release content and installer factory. Generated build caches and your retail data are not part of the source download. The build guide specifies the compiler, SDK and pinned dependencies.
 
-## Immediate future updates
+## Earlier development priorities
 
 The next priorities are **fully implementing and stabilizing NVIDIA DLSS and Intel technologies**, and **fixing bugs and visual glitches reported by people playing OpenHW**. For 1.0, stick to AMD FSR upscaling and AMD FSR frame generation.
 
-**Cataclysm support remains planned. OpenHW 1.1 introduces server-hosted multiplayer**, which will continue to improve with community testing and performance work. The current service supports one active battle, with no in-battle reconnect, save/resume or host migration. See the [multiplayer guide](docs/MULTIPLAYER_PREVIEW.md) before organizing a match. No delivery date is announced for remaining work.
+OpenHW 1.1 introduced server-hosted multiplayer. See the [multiplayer guide](docs/MULTIPLAYER_PREVIEW.md) for setup and current service limits.
 
 Player reports matter: they reveal mission, hardware and gameplay combinations that development testing can miss. Please report problems to the project author through [GitHub Issues](https://github.com/dovahkiinjeff/OpenHW/issues), with reproducible steps and useful evidence. The Diagnostics menu uploads all new logs privately into your saved community-alias folder; include that alias and a useful comment when reporting the issue.
 

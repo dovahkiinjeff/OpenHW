@@ -1,6 +1,7 @@
 #include "CataclysmLinking.h"
 #include "CataclysmCampaign.h"
 #include "CataclysmShips.h"
+#include "WeaponSandbox.h"
 #include "CataclysmSalvage.h"
 #include "MinelayerCorvette.h"
 #include "NavigationOrders.h"
@@ -4326,6 +4327,7 @@ bool32 univDeleteDeadShip(Ship *ship, sdword deathBy)
     }
 
     cataDisguiseForget(ship);
+    cataBeastForget(ship);
     tacticsShipDied(ship);
 
     if (ship->shipsInsideMe)
@@ -4532,7 +4534,7 @@ void CheckPlayerWin(void)
     udword numPlayersAlive = 0;
     udword i;
 
-    if (gatherStats|showStatsFight|showStatsFancyFight)
+    if (weaponSandboxActive() || (gatherStats|showStatsFight|showStatsFancyFight))
         return;     // just gathering stats, don't want to do the player win thing
 
     if (!singlePlayerGame)
@@ -4726,6 +4728,13 @@ void univKillOtherPlayersIfDead(Ship *ship)
     //for (i=0;i<universe.numPlayers;i++)
     //{
     i = ship->playerowner->playerIndex;
+
+    if (weaponSandboxActive())
+    {
+        if (universe.players[i].PlayerMothership == ship)
+            universe.players[i].PlayerMothership = NULL;
+        return;
+    }
 
         if (ship == universe.players[i].PlayerMothership)
         {
@@ -6924,6 +6933,7 @@ void univRemoveShipReferences(Ship *ship)
     }
 
     cataDisguiseForget(ship);
+    cataBeastForget(ship);
     tacticsShipDied(ship);
 
     if (ship->shipsInsideMe)
@@ -8065,6 +8075,7 @@ static bool32 univUpdateImpl(real32 phystimeelapsed)
         univUpdateAllPosVelResources();
         univUpdateAllPosVelShips();     // also does a univCheckShipStates
         mrUpdateAcolyteTransitions();
+        cataBeastUpdate();
 
     }
     else

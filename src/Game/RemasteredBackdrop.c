@@ -19,6 +19,7 @@ extern MissionEnum spGetCurrentMission(void);
 static sdword loadedMission, attemptedMission;
 static bool32 renderedBackdrop;
 static udword skyTexture;
+static udword skyNorthTexture, skySouthTexture;
 static GLuint starTexture;
 static float *stars;
 static unsigned int starCount;
@@ -34,6 +35,9 @@ static void releaseBackdrop(void)
 {
     releaseScene();
     if (skyTexture) { GLuint name = skyTexture; glDeleteTextures(1, &name); }
+    if (skyNorthTexture) { GLuint name = skyNorthTexture; glDeleteTextures(1, &name); }
+    if (skySouthTexture) { GLuint name = skySouthTexture; glDeleteTextures(1, &name); }
+    skyNorthTexture = skySouthTexture = 0;
     if (starTexture) glDeleteTextures(1, &starTexture);
     SDL_free(stars);
     stars = NULL; starCount = 0; skyTexture = 0; starTexture = 0; loadedMission = 0;
@@ -60,6 +64,7 @@ static bool32 loadBackdrop(sdword mission)
     size_t size = 0;
     unsigned char *bytes;
     unsigned int count, i;
+    const bool32 ecclesiam = mission == MISSION_CATA_3_ECCLESIAM;
     unsigned char radial[32*32*4];
     if (loadedMission == mission) return TRUE;
     if (attemptedMission == mission) return FALSE;
@@ -67,7 +72,9 @@ static bool32 loadBackdrop(sdword mission)
     attemptedMission = mission;
     base = SDL_GetBasePath();
     if (base == NULL) return FALSE;
-    if (getenv("HW_IMPORTED_ASSETS"))
+    if (ecclesiam)
+        snprintf(path, sizeof(path), "%sData/Missions/CataclysmMission03_stars.bin", base);
+    else if (getenv("HW_IMPORTED_ASSETS"))
         snprintf(path, sizeof(path), "%s/RemasteredBackgrounds/mission%02d_stars.bin", getenv("HW_IMPORTED_ASSETS"), mission);
     else
         snprintf(path, sizeof(path), "%sRemasteredBackgrounds/mission%02d_stars.bin", base, mission);
@@ -93,13 +100,31 @@ static bool32 loadBackdrop(sdword mission)
         { releaseBackdrop(); return FALSE; }
     }
     starCount = count;
-    snprintf(path, sizeof(path), "RemasteredBackgrounds/mission%02d_sky.dds", mission);
+    if (ecclesiam)
+        snprintf(path, sizeof(path), "Missions/CataclysmMission03_sky.dds");
+    else
+        snprintf(path, sizeof(path), "RemasteredBackgrounds/mission%02d_sky.dds", mission);
     if (!modernMissionBackdropLoadSkyTexture(path, &skyTexture))
     { releaseBackdrop(); return FALSE; }
-    base=SDL_GetBasePath();
-    if (!loadScene(mission,getenv("HW_IMPORTED_ASSETS")?getenv("HW_IMPORTED_ASSETS"):base))
-    { SDL_free(base); releaseBackdrop(); return FALSE; }
-    SDL_free(base);
+    if (ecclesiam)
+    {
+        if (modernMissionBackdropLoadSkyHemisphere(
+                "Missions/CataclysmMission03_sky_north.dds", &skyNorthTexture) &&
+            !modernMissionBackdropLoadSkyHemisphere(
+                "Missions/CataclysmMission03_sky_south.dds", &skySouthTexture))
+        {
+            GLuint north = skyNorthTexture;
+            glDeleteTextures(1, &north);
+            skyNorthTexture = 0;
+        }
+    }
+    else
+    {
+        base = SDL_GetBasePath();
+        if (!loadScene(mission, getenv("HW_IMPORTED_ASSETS") ? getenv("HW_IMPORTED_ASSETS") : base))
+        { SDL_free(base); releaseBackdrop(); return FALSE; }
+        SDL_free(base);
+    }
     for (i=0; i<32*32; ++i)
     {
         float x=((float)(i%32)+0.5f)/16.0f-1.0f;
@@ -118,7 +143,10 @@ static bool32 loadBackdrop(sdword mission)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 32, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, radial);
     trClearCurrent();
     loadedMission = mission;
-    HW_DIAG_FPRINTF(stderr, "[RemasteredBackdrop] Mission %02d native sky + %u RM stars; BTG visuals bypassed.\n", mission, starCount);
+    if (ecclesiam)
+        HW_DIAG_FPRINTF(stderr, "[RemasteredBackdrop] Cataclysm Mission 03 authored HDR sky + %u stars.\n", starCount);
+    else
+        HW_DIAG_FPRINTF(stderr, "[RemasteredBackdrop] Mission %02d native sky + %u RM stars; BTG visuals bypassed.\n", mission, starCount);
     return TRUE;
 }
 
@@ -149,7 +177,9 @@ bool32 remasteredBackdropRender(real32 fade)
     if (!loadBackdrop(mission)) return FALSE;
     if (fade < 0) fade = 1;
     if (fade > 1) fade = 1;
-    if (!hwModernGraphicsRenderMissionSky(skyTexture, fade)) return FALSE;
+    if ((!skyNorthTexture || !skySouthTexture ||
+         !hwModernGraphicsRenderMissionSkyPair(skyTexture, skyNorthTexture, skySouthTexture, fade)) &&
+        !hwModernGraphicsRenderMissionSky(skyTexture, fade)) return FALSE;
     hwModernGraphicsRenderBackgroundStars(starTexture, stars, starCount, fade);
     renderScene(fade);
     renderedBackdrop = TRUE;

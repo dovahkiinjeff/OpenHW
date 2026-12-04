@@ -34,6 +34,8 @@ static int hwBackdropRenderAsset(int story, int mission, const char *background,
     /* Hiigara: reuse the complete final-mission scene, including its planet
        and moon, while retaining a separate Cataclysm authoring context. */
     if(story && mission==MISSION_CATA_1_HIIGARA)return 16;
+    if (story && mission == MISSION_CATA_3_ECCLESIAM && !cinematicEnvironment)
+        return MISSION_CATA_3_ECCLESIAM;
     if (cinematicEnvironment || !story) return hwBackdropAssetForName(background);
     return mission >= 1 && mission <= 16 ? mission : 0;
 }

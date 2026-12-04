@@ -172,29 +172,33 @@ static void mpeDrawGizmo(void)
 #include "HodWorkshop.inc"
 static rectangle mpeMenuItem(int index)
 {
-    return muiFrontendItem(TRUE,index,mpe.stage==1?4:3);
+    return muiFrontendItem(TRUE,index,mpe.stage==1?5:3);
 }
 static void mpeDrawMenu(void)
 {
-    static const char *titles[]={"PARADE FORMATIONS","HOD EDITOR","MOD MANAGER","RETURN"};
-    static const char *details[]={"Arrange campaign and skirmish fleets","Create or edit ship and derelict models","Enable mods and adjust their load order","Back to the main menu"};
+    static const char *titles[]={"PARADE FORMATIONS","HOD EDITOR","MOD MANAGER","WEAPON SANDBOX","RETURN"};
+    static const char *details[]={"Arrange campaign and skirmish fleets","Create or edit ship and derelict models","Enable mods and adjust their load order","Test weapons against a fleet you place","Back to the main menu"};
+    static const char *sandboxTitles[]={"HOMEWORLD","CATACLYSM","RETURN"};
+    static const char *sandboxDetails[]={"Use the Homeworld ship catalog","Use the owned Cataclysm ship catalog","Back to workshop"};
     rectangle whole=muiRect(0,0,MAIN_WindowWidth,MAIN_WindowHeight),panel=muiFrontendPanel(TRUE),button;
-    int i,count=mpe.stage==1?4:3,x=panel.x0+uiScaleSize(28);
+    int i,count=mpe.stage==1?5:3,x=panel.x0+uiScaleSize(28);
     muiDrawBackdrop(MUI_ART_ENGINEERING);muiFill(&whole,colRGBA(3,6,9,70));
     muiConceptPanel(mpe.stage==1?MUI_ART_NEW_DOCK:MUI_ART_TAIIDAN_BLUE,&panel,202);primLine2(panel.x0,0,panel.x0,MAIN_WindowHeight,muiLineSoft);
     muiText(x,uiScaleSize(38),muiSignal,"FLEET WORKSHOP",muiBodyFont);
-    muiText(x,uiScaleSize(72),muiPaper,mpe.stage==1?"MODDING":"PARADE HOST",muiHeadingFont);
-    muiText(x,uiScaleSize(106),muiMuted,mpe.stage==1?"CREATE / CONFIGURE":"SELECT A FLEET",muiBodyFont);
+    muiText(x,uiScaleSize(72),muiPaper,mpe.stage==1?"MODDING":mpe.stage==6?"WEAPON SANDBOX":"PARADE HOST",muiHeadingFont);
+    muiText(x,uiScaleSize(106),muiMuted,mpe.stage==1?"CREATE / CONFIGURE":mpe.stage==6?"SELECT A SHIP CATALOG":"SELECT A FLEET",muiBodyFont);
     for(i=0;i<count;i++) {
         rectangle label,detail;button=mpeMenuItem(i);
         muiFill(&button,muiPointIn(&button,mouseCursorX(),mouseCursorY())?muiSurfaceRaised:muiSurface);
         primRectOutline2(&button,1,muiPointIn(&button,mouseCursorX(),mouseCursorY())?muiSignal:muiLineSoft);
         label=muiRect(button.x0+uiScaleSize(14),button.y0+uiScaleSize(5),button.x1-uiScaleSize(12),button.y0+(button.y1-button.y0)/2);
         detail=muiRect(label.x0,label.y1,label.x1,button.y1-uiScaleSize(4));
-        muiTextLeftAdaptiveFull(&label,muiPaper,mpe.stage==1?titles[i]:(i==0?"KUSHAN":i==1?"TAIIDAN":"RETURN"),muiHeadingFont,muiBodyFont,muiCompactFont,0);
-        muiTextLeftAdaptiveFull(&detail,muiMuted,mpe.stage==1?details[i]:(i<2?"Open the formation editor":"Back to workshop"),muiBodyFont,muiCompactFont,muiTinyFont,0);
+        muiTextLeftAdaptiveFull(&label,muiPaper,mpe.stage==1?titles[i]:mpe.stage==6?sandboxTitles[i]:(i==0?"KUSHAN":i==1?"TAIIDAN":"RETURN"),muiHeadingFont,muiBodyFont,muiCompactFont,0);
+        muiTextLeftAdaptiveFull(&detail,muiMuted,mpe.stage==1?details[i]:mpe.stage==6?sandboxDetails[i]:(i<2?"Open the formation editor":"Back to workshop"),muiBodyFont,muiCompactFont,muiTinyFont,0);
     }
-    muiText(x,MAIN_WindowHeight-uiScaleSize(48),muiMuted,hodNotice[0]?hodNotice:"ESC / BACK",muiBodyFont);
+    rectangle status=muiRect(x,MAIN_WindowHeight-uiScaleSize(52),panel.x1-uiScaleSize(12),MAIN_WindowHeight-uiScaleSize(22));
+    const char *notice=mpe.stage==6?weaponSandboxStatus():hodNotice;
+    muiTextLeftAdaptiveFull(&status,muiMuted,notice[0]?notice:"ESC / BACK",muiBodyFont,muiCompactFont,muiTinyFont,0);
 }
 static void mpeDraw(void)
 {
@@ -295,6 +299,16 @@ static udword mpeProcess(smemsize ID,udword event)
     int x=mouseCursorX(),y=mouseCursorY(),i,n=0,dx=x-mpe.lastX,dy=y-mpe.lastY;ParadeShipLayout *e=mpeSelected();
     if(hodWorkshopActive())return RPR_Redraw;
     if(mpe.stage==5)return modUIProcess(ID,event);
+    if(mpe.stage==6) {
+        if(event==RPE_KeyDown && ID==ESCKEY)mpe.stage=1;
+        if(event==RPE_ReleaseLeft)for(i=0;i<3;i++) {
+            rectangle item=mpeMenuItem(i);
+            if(!muiPointIn(&item,x,y))continue;
+            if(i<2)weaponSandboxRequest(i==1);else mpe.stage=1;
+            break;
+        }
+        return RPR_Redraw;
+    }
     mpeLayout();
     if(event==RPE_KeyDown) {
         if(mpe.edit>=0) {
@@ -315,9 +329,9 @@ static udword mpeProcess(smemsize ID,udword event)
         return RPR_Redraw;
     }
     if(mpe.stage<3) {
-        if(event==RPE_ReleaseLeft)for(i=0;i<(mpe.stage==1?4:3);i++) {
+        if(event==RPE_ReleaseLeft)for(i=0;i<(mpe.stage==1?5:3);i++) {
             rectangle item=mpeMenuItem(i);if(!muiPointIn(&item,x,y))continue;
-            if(mpe.stage==1) {if(i==0)mpe.stage=2;else if(i==1)hodWorkshopOpen();else if(i==2)modUIOpen();else mpeClose();}
+            if(mpe.stage==1) {if(i==0)mpe.stage=2;else if(i==1)hodWorkshopOpen();else if(i==2)modUIOpen();else if(i==3)mpe.stage=6;else mpeClose();}
             else {if(i<2)mpeBegin(i);else mpe.stage=1;}
             break;
         }

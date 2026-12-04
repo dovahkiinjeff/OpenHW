@@ -648,7 +648,12 @@ void missileShoot(Ship *ship,Gun *gun,SpaceObjRotImpTarg *target)
 
     if(gunstatic->guntype == GUN_MissileLauncher)
     {   //specific definitions for MISSILES
-        missile->staticinfo = &missileStaticInfos[shiprace];
+        if (IS_CATA_BEAST_SHIP(ship->shiptype))
+        {
+            missile->staticinfo = universeCataclysmBeastMissileStatic();
+            missile->cataMapMineTag = CATA_BEAST_MISSILE_TAG;
+        }
+        else missile->staticinfo = &missileStaticInfos[shiprace];
         missile->maxtraveldist = missile->staticinfo->staticheader.maxvelocity * universe.phystimeelapsed;
         missile->missileType = MISSILE_Regular;
         missile->FORCE_DROPPED = FALSE;
@@ -1001,8 +1006,8 @@ void gunShoot(Ship *ship, Gun *gun, SpaceObjRotImpTarg *target)
     if(gunstatic->cataWeaponDisabled)return;
     dbgAssertOrIgnore(gunstatic->guntype != GUN_MissileLauncher);
 
-    //line-of-sight check
-    if (target != NULL)
+    // The test turret checks line of sight from its rotating muzzle.
+    if (target != NULL && ship->shiptype != TestSphereShip)
     {
         switch (((ShipStaticInfo*)ship->staticinfo)->shipclass)
         {
@@ -1043,7 +1048,8 @@ void gunShoot(Ship *ship, Gun *gun, SpaceObjRotImpTarg *target)
     }
 
 
-    presentationShot=rmPresentationPrepareIonShot(ship,gunstatic->gunindex,target);
+    presentationShot = ship->shiptype == TestSphereShip ? 1 :
+        rmPresentationPrepareIonShot(ship,gunstatic->gunindex,target);
     if(!presentationShot)return;
     shipstatic = (ShipStaticInfo *)ship->staticinfo;
 
@@ -1136,6 +1142,7 @@ void gunShoot(Ship *ship, Gun *gun, SpaceObjRotImpTarg *target)
     }
     bullet->bulletColor = etgBulletColor[shipstatic->shiprace][bullet->soundType];
     if(ship->shiptype==FloatingCity && bullet->bulletType==BULLET_Beam)bullet->bulletColor=colRGB(255,209,31);
+    if (ship->shiptype == TestSphereShip) bullet->bulletColor = colRGB(53, 156, 255);
     bullet->bulletmass = gunstatic->bulletmass;
     bullet->lengthmag = gunstatic->bulletlength;
 
@@ -1350,6 +1357,7 @@ void gunShoot(Ship *ship, Gun *gun, SpaceObjRotImpTarg *target)
 
     //fire effect trigger and set collision event
     bullet->hitEffect = etgGunEventTable[shipstatic->shiprace][gunstatic->gunsoundtype][EGT_GunHit];//get pointer to bullet effect
+    if (ship->shiptype == TestSphereShip) bullet->hitEffect = NULL;
 //    bullet->hitEffect = etgGunEventTable[ship->shiprace][gunstatic->gunsoundtype][EGT_GunHit];//just get pointer from parent gun
     etgLOD = etgGunEventTable[shipstatic->shiprace][gunstatic->gunsoundtype][EGT_GunFire];//get pointer to bullet effect
     if (etgLOD != NULL)

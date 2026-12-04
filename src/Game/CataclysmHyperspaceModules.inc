@@ -46,3 +46,34 @@ static void spRestoreCataclysmModules(Ship *host)
         PutShipOutsideAt(module, &host->posinfo.position, &host->posinfo.velocity, 0.0f);
     }
 }
+
+/* 0053f680 retains only command, upper engines and engineering after
+   separation. 0051abb0 also removes the carried hangar on Mission 4 entry. */
+static void spJettisonCataclysmLowerDeck(Ship *host)
+{
+    Node *node, *next;
+    if (!host || host->shiptype != CataMothership || !host->shipsInsideMe)
+        return;
+
+    for (node = host->shipsInsideMe->insideList.head; node; node = next)
+    {
+        Ship *part = ((InsideShip *)listGetStructOfNode(node))->ship;
+        next = node->next;
+        if (cataShipComponentHost(part) != host)
+            continue;
+
+        switch (part->shiptype)
+        {
+        case CataMothershipEnginesLower:
+        case CataMothershipLowerSpine:
+        case CataMothershipOreCanArmour:
+        case CataMothershipDockingBay:
+            dockRemoveShipFromInside(part, host);
+            part->howDidIDie = DEATH_Left_Behind_At_Hyperspace;
+            univDeleteWipeInsideShipOutOfExistence(part);
+            break;
+        default:
+            break;
+        }
+    }
+}

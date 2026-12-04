@@ -5,6 +5,19 @@
 bool32 cataShipIsCoreComponent(ShipType type);
 sdword cataShipOriginalID(const Ship *ship);
 #define CATA_BULLET_WEAPON_TAG 0xCA70u
+#define CATA_INFECTION_WEAPON_CLASS 19
+#define CATA_BEAST_MISSILE_TAG 0xCA42u
+extern CustShipHeader CataBeastHeader;
+const char *cataBeastOwnedDirectory(ShipType type);
+void cataBeastConfigure(ShipStaticInfo *info);
+void cataBeastConfigureSource(ShipStaticInfo *info);
+void cataBeastAutoTarget(Ship *ship, SpaceObjRotImpTarg *target);
+void cataBeastLoadTarget(ShipStaticInfo *info, const char *directory, const char *stem);
+void cataBeastUpdate(void);
+void cataBeastPreloadMission(void);
+void cataBeastForget(Ship *ship);
+const lodinfo *cataBeastInfectionVisual(const Ship *ship, real32 *progress, bool32 *arcs);
+bool32 cataBeastUpdateBeamEffect(Effect *effect, real32 step);
 real32 cataShipApplyArmourToBullet(const SpaceObjRotImpTarg *target, const Bullet *bullet);
 void cataShipSetGatePartner(Ship *ship,Ship *partner);
 Ship *cataShipGatePartner(Ship *ship);

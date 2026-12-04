@@ -55,8 +55,6 @@ typedef float real32;
 #define HW_DIAG_FPRINTF fprintf
 #define TRUE 1
 #define FALSE 0
-#define MISSION_1_KHARAK_SYSTEM 1
-#define MISSION_3_RETURN_TO_KHARAK 3
 #define MMB_DXGI_FORMAT_BC6H_UF16 95
 #define GL_MAX_TEXTURE_SIZE 1
 #define GL_TEXTURE_2D 2
@@ -83,6 +81,8 @@ static int loadBackdrop(int mission) { ++prewarmCalls; return prewarmSuccess && 
 static int singlePlayerGame = TRUE;
 static char btgLastBackground[128];
 static int loads, metadataLoads, uploads, btgDraws, modernDraws, starDraws;
+static int nativeBackdropDrawn;
+static MissionEnum spGetCurrentMission(void) { return (MissionEnum)currentMission; }
 static int missingAsset, uploadFailure, invalidAsset, maxTextureSize = 16384;
 static int lastAssetMission;
 static GLuint nextTexture = 1;
@@ -103,7 +103,7 @@ static real32 rndNear(real32 value) { return value; }
 static void rgluPerspective(real32 a,real32 b,real32 c,real32 d) {(void)a;(void)b;(void)c;(void)d;}
 static void rndTextureEnable(int value) { (void)value; }
 static void rndAdditiveBlends(int value) { (void)value; }
-static int remasteredBackdropActive(void) { return FALSE; }
+static int remasteredBackdropActive(void) { return nativeBackdropDrawn; }
 static void rndSoftStarBillboardsDraw(Camera *camera) {(void)camera;++starDraws;}
 static void hwModernGraphicsSetMissionAuthoringReplacesMapLights(int value) {(void)value;}
 static void hwModernGraphicsSetMissionAuthoringLights(void *p,int n) {(void)p;(void)n;}
@@ -123,9 +123,12 @@ static int mmbUploadBptcDds(const ubyte *p,size_t n,sdword w,sdword h,
     return !uploadFailure;
 }
 static int mmbLoadHdrMetadata(sdword mission,sdword assetMission) {
-    (void)assetMission;++metadataLoads;mmbGodRaySourceMission=mission;
+    (void)assetMission;++metadataLoads;
     mmbGodRaySourceValid=TRUE;mmbGodRaySourceDirection[0]=(real32)mission;
     return TRUE;
+}
+static void mmbPrepareCataclysmMapLighting(sdword mission) {
+    mmbLightingMission=mission;
 }
 static void mmbAnalyzeGodRaySource(sdword m,sdword w,sdword h,sdword n) {
     (void)m;(void)w;(void)h;(void)n;abort();
@@ -226,6 +229,20 @@ int main(void) {
     rndBackgroundRender(1,&camera,TRUE);
     CHECK(btgDraws==before+1 && loads==0);
     CHECK(!modernMissionBackdropLightingAuthoringGet(&authoring));
+    /* Cataclysm's classic sky still has modern lighting metadata. It should
+       get the orientation stars when no native catalog was drawn. */
+    mmbPackedSkyVisualsEnabled=FALSE;
+    currentMission=MISSION_CATA_2_OUTSKIRTS;before=starDraws;
+    rndBackgroundRender(1,&camera,TRUE);
+    CHECK(modernMissionBackdropActive() && starDraws==before+1);
+    currentMission=MISSION_CATA_3_ECCLESIAM;nativeBackdropDrawn=TRUE;
+    rndBackgroundRender(1,&camera,TRUE);
+    CHECK(starDraws==before+1);
+    nativeBackdropDrawn=FALSE;
+    rndBackgroundRender(1,&camera,TRUE);
+    CHECK(starDraws==before+2);
+    rndBackgroundRender(1,&camera,FALSE);
+    CHECK(starDraws==before+2);
     puts("PASS: all 16 campaign backgrounds, legacy off immunity, cached lighting metadata, BTG failure fallback, menu/noncampaign lifecycle");
     return 0;
 }

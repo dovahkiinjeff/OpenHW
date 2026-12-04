@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import struct
 import zipfile
-from release_content_policy import audit_archive,digest,safe_name
+from release_content_policy import audit_archive,digest,require_cataclysm_sky,safe_name
 
 
 def audit(installer,source):
@@ -28,13 +28,18 @@ def audit(installer,source):
              b'[Optimization]',b'[FrameWorkers]',b'[ModernGraphics]',b'muzzle-fx-%',b'[NativeRaster]']
     import pefile
     with zipfile.ZipFile(installer) as z:
+        if 'materialmips'.encode('utf-16le') not in z.read('Development/SetupTools/ship_texture_dds.exe'):
+            raise ValueError('Installer contains an older ship texture converter without material mip preparation')
         inventory=json.loads(z.read('Development/content-inventory.json'))
+        require_cataclysm_sky(inventory)
         mission_authoring=json.loads(z.read('Development/mission-authoring.json'))
+        members={name.lower():name for name in z.namelist()}
         for row in mission_authoring['files']:
-            name='Development/Content/missions/'+row['path'].lower()
-            if hashlib.sha256(z.read(name)).hexdigest()!=row['sha256']:
+            name=members.get('development/content/missions/'+row['path'].lower())
+            if name is None or hashlib.sha256(z.read(name)).hexdigest()!=row['sha256']:
                 raise ValueError('Effective WIP mission authoring differs in installer: '+row['path'])
-        map_missions={row['mission'] for row in mission_authoring['files'] if row['path'].endswith('.rtxmap')}
+        map_missions={row['mission'] for row in mission_authoring['files']
+                      if row['path'].lower().startswith('mission') and row['path'].endswith('.rtxmap')}
         if map_missions!=set(range(1,17)):raise ValueError('Complete authored campaign maps are missing')
         with zipfile.ZipFile(io.BytesIO(z.read('Development/runtime.zip'))) as runtime:
             game_exes=sorted(n for n in runtime.namelist() if n.lower().endswith('.exe'))

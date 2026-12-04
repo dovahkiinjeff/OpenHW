@@ -14,6 +14,7 @@ bool32 modernMissionBackdropRender(real32 fade);
 bool32 modernMissionBackdropActive(void);
 /* Shared validated upload only; does not replace mission lighting metadata. */
 bool32 modernMissionBackdropLoadSkyTexture(const char *path, udword *texture);
+bool32 modernMissionBackdropLoadSkyHemisphere(const char *path, udword *texture);
 void modernMissionBackdropPrepare(void);
 /* Campaign IDs remain 1..16; multiplayer IDs are stable and map-specific. */
 sdword modernMissionBackdropEnvironmentId(void);

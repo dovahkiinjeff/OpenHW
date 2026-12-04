@@ -22,7 +22,7 @@ def main():
     # Utility packaging reuses this dependency image on a clean source build.
     # Keep its standard-library requirements even though setup itself does not
     # open all of these dialogs or use the updater's HTTPS request path.
-    modules+=['release_patch','release_sky_lighting','urllib.request','ssl','ctypes',
+    modules+=['release_patch','release_sky_lighting','release_ship_art','urllib.request','ssl','ctypes',
               'tkinter.ttk','tkinter.messagebox','tkinter.filedialog','tkinter.simpledialog',
               'tkinter.commondialog','sqlite3']
     sys.argv+=['--add-data',str(repo/'tools/sky_materials/btg_microstructure.png')+';sky_materials']

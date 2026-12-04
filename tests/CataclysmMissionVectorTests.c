@@ -21,5 +21,11 @@ int main(void)
     cataScriptVectorBlend(&a,&a,&b,5,10);CHECK(a.x==0&&a.y==0&&a.z==0);
     a.x=80;a.y=250;a.z=-400;cataScriptVectorRandom(&out,&a,50,1);CHECK(out.x==100&&out.y==200&&out.z==-300&&out.w==1);
     cataScriptVectorRandom(&a,&a,50,.5f);CHECK(sampled.x==80&&a.x==50&&a.y==100&&a.z==-150);
+    out = (hvector){99000,-99000,500,42};
+    b = (hvector){2000,-2000,250,3};
+    cataScriptVectorOffset(&out,&b,1.0f);
+    CHECK(out.x==100000 && out.y==-100000 && out.z==750 && out.w==42);
+    cataScriptVectorOffset(&out,&b,-1.0f);
+    CHECK(out.x==98000 && out.y==-98000 && out.z==500 && out.w==42);
     CHECK(draws==2);printf("PASS: %d original mission vector checks\n",checks);return 0;
 }

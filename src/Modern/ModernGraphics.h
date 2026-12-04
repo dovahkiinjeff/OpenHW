@@ -276,6 +276,14 @@ int hwModernGraphicsInitialize(void *nativeWindow, unsigned int width,
 /* Records one D3D12 frame. A size change recreates the HDR target before the
    new frame begins. These calls are safe no-ops when initialization failed. */
 void hwModernGraphicsBeginFrame(unsigned int width, unsigned int height);
+enum
+{
+    HW_SCENE_WARMUP_OFF,
+    HW_SCENE_WARMUP_PRIMARY,
+    HW_SCENE_WARMUP_ADJACENT
+};
+void hwModernGraphicsSetSceneWarmup(int mode);
+int hwModernGraphicsSceneWarmupPending(void);
 
 /* Captures the completed OpenGL back buffer into the active D3D12 upload
    frame. Called immediately before the old SDL swap point. */
@@ -305,6 +313,8 @@ void hwModernGraphicsSetGodRayWorldSource(
 /* Records a fullscreen native D3D12 mission-environment draw using the
    currently loaded 2:1 dual-paraboloid BC6H_UF16 texture. */
 int hwModernGraphicsRenderMissionSky(unsigned int textureName, float fade);
+int hwModernGraphicsRenderMissionSkyPair(unsigned int packed, unsigned int north,
+                                        unsigned int south, float fade);
 /* Native batched RM point-star catalog: xyz, RGB, point diameter per record. */
 int hwModernGraphicsRenderBackgroundStars(unsigned int textureName,
     const float *stars, unsigned int count, float fade);

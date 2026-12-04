@@ -671,6 +671,7 @@ void GetFleetStrengthWarpScript(Player *player)
 void singlePlayerPreLoadCheck(void)
 {
     cataPreloadMissionShipColors();
+    cataBeastPreloadMission();
     if(spGetCurrentMission()==MISSION_CATA_1_HIIGARA){cataMission1PreloadFleet();return;}
     if(spGetCurrentMission()==MISSION_CATA_2_OUTSKIRTS){
         SetInfoNeededForShipAndRelatedStaticInfo(CataMessagePod,R1,TRUE);
@@ -1866,6 +1867,26 @@ static void spRestoreCataclysmArrivalParade(void)
 
     if (!host || host->shiptype != CataMothership) return;
 
+    /* Retail 005191a0 brings the carried Clee-San outside before the
+       Mission 4 scripts take control of it. Leave ordinary passengers docked. */
+    if (spGetCurrentMission() == MISSION_CATA_4_TEL_SECTOR && host->shipsInsideMe)
+    {
+        Node *next;
+        for (node = host->shipsInsideMe->insideList.head; node; node = next)
+        {
+            Ship *ship = ((InsideShip *)listGetStructOfNode(node))->ship;
+            next = node->next;
+            if (ship->shiptype != CataEcclesiam || (ship->flags & SOF_Dead))
+                continue;
+            dockRemoveShipFromInside(ship, host);
+            bitClear(ship->specialFlags, SPECIAL_STAY_TILL_EXPLICITLAUNCH);
+            PutShipOutsideAt(ship, &host->posinfo.position, &host->posinfo.velocity, 0.0f);
+            ship->health = ship->staticinfo->maxhealth;
+            GroupShipIntoMilitaryParade(&universe.mainCommandLayer, ship, host);
+            ++escorts;
+        }
+    }
+
     /* The level reset releases the departure parade's command lists. The
        carried fleet is still available until CleanupHyperspacingShips. */
     for (node = singlePlayerGameInfo.ShipsInHyperspace.head; node; node = node->next)
@@ -2238,7 +2259,14 @@ void spMainScreenAndLockout(udword flags)
 
 void spUnlockout(void)
 {
-    if(cataCampaignLockoutPreserved())return;
+    if (!cataCampaignLockoutPreserved())
+    {
+        spUnlockoutFromScript();
+    }
+}
+
+void spUnlockoutFromScript(void)
+{
 //comment out the rest of this function to use NIS debugging keys
     smSensorsDisable = FALSE;
     tbDisable = FALSE;
@@ -2269,7 +2297,6 @@ void spHyperspaceButtonPushed(void)
 
     if (singlePlayerGameInfo.hyperspaceState == NO_HYPERSPACE &&
         hwIsCataclysmMission(spGetCurrentMission()) &&
-        spGetCurrentMission() != MISSION_CATA_3_ECCLESIAM &&
         !cataCampaignCanLoadMission(spGetNextMission()))
     {
         char message[MAX_MESSAGE_LENGTH];
@@ -2770,6 +2797,37 @@ static void singlePlayerPlayQueuedNislet(AIVar *request)
     aivarDestroy(request);
 }
 
+static void spStartCataclysmSeparation(void)
+{
+    hvector startpoint;
+    char *nis, *script;
+    bool32 centre;
+
+    GetStartPointPlayer(&startpoint);
+    singlePlayerNISNamesGet(&nis, &script, &centre, 2);
+    singlePlayerStartNis(nis, script, centre, &startpoint);
+    nisEnterCataclysmSeparation();
+}
+
+void singlePlayerReplayCheckpointIntro(const char *filename)
+{
+    const char *name = filename;
+    const char *separator;
+
+    if (spGetCurrentMission() != MISSION_CATA_4_TEL_SECTOR || !filename ||
+        singlePlayerGameInfo.hyperspaceState != NO_HYPERSPACE)
+        return;
+    while ((separator = strpbrk(name, "\\/")) != NULL)
+        name = separator + 1;
+    /* KAS writes this exact start checkpoint. Manual saves should resume
+       directly, even if their saved restart point refers to the checkpoint. */
+    if (strcasecmp(name, "04 - Deep Space (Tel Sector)"))
+        return;
+
+    animAviPlay(MISSION_CATA_3_ECCLESIAM, MISSION_CATA_4_TEL_SECTOR);
+    spStartCataclysmSeparation();
+}
+
 void singlePlayerPrepareMissionIntro(void)
 {
     if (spGetCurrentMission() == MISSION_CATA_1_HIIGARA)
@@ -3079,12 +3137,16 @@ void singlePlayerGameUpdate(void)
             break;
 
         case HYPERSPACE_LOADDONE:
-            soundEvent(universe.curPlayerPtr->PlayerMothership, Ship_SinglePlayerHyperspace);
-//            speechEventFleet(STAT_F_HyperspaceInterrupted, 0, universe.curPlayerIndex);
             singlePlayerGameInfo.hyperspaceState = HYPERSPACE_SHIPSARRIVING;
+            if (spGetCurrentMission() == MISSION_CATA_4_TEL_SECTOR)
+                spStartCataclysmSeparation();
+            else
+                soundEvent(universe.curPlayerPtr->PlayerMothership, Ship_SinglePlayerHyperspace);
             break;
 
         case HYPERSPACE_SHIPSARRIVING:
+            if (singlePlayerCataclysmSeparationNis())
+                break;
             if (UpdateArrivingShips())
             {
                 // all ships have arrived and are in starting position
@@ -3248,6 +3310,9 @@ void singlePlayerLoadNewLevel(void)
         return;
     }
 
+    if (cataDestination == MISSION_CATA_4_TEL_SECTOR)
+        spJettisonCataclysmLowerDeck(mothership);
+
     DeleteAllRemainingShips();
     DeleteAnyMidLevelHyperspacingShips();
 
@@ -3366,7 +3431,8 @@ abortload:
 
         univUpdateRenderList();
 
-        CalculateArrivingTimesForShips();
+        if (cataDestination != MISSION_CATA_4_TEL_SECTOR)
+            CalculateArrivingTimesForShips();
         if (cataJump) singlePlayerKasMissionStart(spGetCurrentMission());
     }
 
@@ -3466,6 +3532,12 @@ void singlePlayerKasMissionStart(MissionEnum mission)
         kasMissionStart("cata_mission03", cataMission03Init, cataMission03Watch);
         return;
     }
+    if (mission == MISSION_CATA_4_TEL_SECTOR && cataMission04Ready())
+    {
+        cataCampaignInitializeArrival();
+        kasMissionStart("cata_mission04", cataMission04Init, cataMission04Watch);
+        return;
+    }
 #endif
     switch (mission)
     {
@@ -3499,6 +3571,7 @@ void *WatchFunctionAddress(MissionEnum mission)
     if (mission == MISSION_CATA_2_OUTSKIRTS) return &cataMission02Watch;
 #if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
     if (mission == MISSION_CATA_3_ECCLESIAM) return &cataMission03Watch;
+    if (mission == MISSION_CATA_4_TEL_SECTOR && cataMission04Ready()) return &cataMission04Watch;
 #endif
     switch (mission)
     {
@@ -3535,6 +3608,7 @@ const void **FunctionListAddress(MissionEnum mission)
     if (mission == MISSION_CATA_2_OUTSKIRTS) return cataMission02FunctionTable();
 #if defined(HW_ENABLE_CATA_ORIGINAL_CALLBACKS)
     if (mission == MISSION_CATA_3_ECCLESIAM) return cataMission03FunctionTable();
+    if (mission == MISSION_CATA_4_TEL_SECTOR && cataMission04Ready()) return cataMission04FunctionTable();
 #endif
     switch (mission)
     {
@@ -3771,6 +3845,8 @@ void singlePlayerNisStoppedCB(void)
         break;
     }
 
+    if (singlePlayerCataclysmSeparationNis())
+        soundEventCataclysmSpeechSkip();
     soundEventPlayMusic(SongNumber);
 
     //set the KAS global variable when an NIS has stopped
@@ -3784,11 +3860,19 @@ void singlePlayerNisStoppedCB(void)
     {
         dbgAssertOrIgnore(hwIsCataclysmMission(spGetCurrentMission()) || toupper(singlePlayerNISName[0]) == 'N');
         sprintf(bufferstr,"Nis%dComplete",singlePlayerNisNumber);
-        var = aivarCreate(bufferstr);
+        var = aivarFind(bufferstr);
+        if (var == NULL) var = aivarCreate(bufferstr);
         aivarValueSet(var, TRUE);
     }
 
-    spUnlockout();
+    if (singlePlayerCataclysmSeparationNis() &&
+        singlePlayerGameInfo.hyperspaceState == HYPERSPACE_SHIPSARRIVING)
+    {
+        CalculateArrivingTimesForShips();
+        soundEvent(universe.curPlayerPtr->PlayerMothership, Ship_SinglePlayerHyperspace);
+    }
+    else
+        spUnlockout();
 
     if (hyperspaceAtEndOfSinglePlayerNIS)
     {
@@ -3808,6 +3892,11 @@ void singlePlayerNisStoppedCB(void)
 bool32 singlePlayerCataclysmPrologue(void)
 {
     return spGetCurrentMission() == MISSION_CATA_1_HIIGARA && singlePlayerNisNumber == 1;
+}
+
+bool32 singlePlayerCataclysmSeparationNis(void)
+{
+    return spGetCurrentMission() == MISSION_CATA_4_TEL_SECTOR && singlePlayerNisNumber == 2;
 }
 
 bool32 singlePlayerCataclysmOpeningBattle(void)

@@ -6,6 +6,8 @@ typedef struct SEBankSet {
 } SEBankSet;
 static SEBankSet seOriginalBanks,seCataBanks;
 static bool32 seBanksCaptured,seCataBanksLoaded,seCataBanksActive;
+static CataShipMix seCataShipMix;
+static bool32 seCataShipMixReady;
 static const char *seBankDirectory=SOUNDFXDIR;
 #include "CataclysmSoundIdentity.inc"
 #include "CataclysmUiSound.inc"
@@ -30,7 +32,7 @@ static void seFreeBanks(SEBankSet *set)
 }
 bool32 soundEventUsesCataclysm(void)
 {
-    return singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission());
+    return weaponSandboxCataclysm() || (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()));
 }
 void soundEventSelectGameBanks(void)
 {
@@ -43,6 +45,9 @@ void soundEventSelectGameBanks(void)
         seBankDirectory="Cataclysm\\SoundFX\\";
         SEloadbank();
         seCaptureBanks(&seCataBanks);seCataBanksLoaded=TRUE;
+        seCataShipMixReady=cataLoadShipMix(&seCataShipMix);
+        if(!seCataShipMixReady)
+            HW_DIAG_FPRINTF(stderr,"[CataShipAudio] Could not load owned ship mix tables\n");
         seBankDirectory=SOUNDFXDIR;
     }
     seUseBanks(wanted?&seCataBanks:&seOriginalBanks);

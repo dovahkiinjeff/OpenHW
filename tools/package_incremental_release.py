@@ -7,7 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from openhw_updater import digest, FOOTER, unpack_payload, writable_member
-from release_content_policy import CATACLYSM_NATIVE_ROOT, verify_profile
+from release_content_policy import CATACLYSM_NATIVE_ROOT, CATACLYSM_SKY_ROOT, require_cataclysm_sky, verify_profile
+from release_mission_authoring import MISSION_DEFAULT
+from release_ship_art import SHIP_ART_ROOT
 
 
 def package(stage, bootstrap, output):
@@ -15,6 +17,7 @@ def package(stage, bootstrap, output):
     manifest = json.loads((dev/'release.json').read_text(encoding='utf-8'))
     version = manifest['version']
     profile = verify_profile(dev)
+    require_cataclysm_sky(profile)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temp:
         work = Path(temp)
@@ -27,9 +30,12 @@ def package(stage, bootstrap, output):
             name = row['path']
             if name.startswith(CATACLYSM_NATIVE_ROOT+'/'):
                 files[name.removeprefix(CATACLYSM_NATIVE_ROOT+'/')] = dev/name
+            elif name.startswith(SHIP_ART_ROOT+'/'):
+                files[name.removeprefix(SHIP_ART_ROOT+'/')] = dev/name
             elif name.startswith('Content/ui/cata_'):
                 files['Data/UI/'+Path(name).name] = dev/name
-            elif name.startswith('Content/missions/CataclysmMission'):
+            elif name.startswith(CATACLYSM_SKY_ROOT+'/') or (
+                    name.startswith('Content/missions/') and MISSION_DEFAULT.fullmatch(Path(name).name)):
                 files['Data/Missions/'+Path(name).name] = dev/name
 
         for folder in ('Symbols','SetupTools'):

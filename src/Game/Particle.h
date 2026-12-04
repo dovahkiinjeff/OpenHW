@@ -131,6 +131,8 @@ typedef struct
     real32 exponent;
     ubyte colorScheme;              //0-7 or PART_NOCOLORSCHEME if none
     sbyte loopCount;
+    real32 beamCurveBend;
+    real32 beamCurveAngle;
 
     //flags
     udword flags;
@@ -219,6 +221,7 @@ void partStartup(void);
 void partShutdown(void);
 
 void partSetDefaults(void);
+void partSetBeamCurve(real32 bend, sdword waves);
 void partRenderSystem(psysPtr psys);
 bool8 partUpdateSystem(psysPtr psys, real32 dt, vector* velvec);    //TRUE if system died, FALSE otherwise
 psysPtr partCreateSystem(particleType t, udword n);

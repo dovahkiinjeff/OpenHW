@@ -67,7 +67,7 @@ int gameConsoleHandleEvent(const SDL_Event *event)
             if(opened)closeConsole();else{
                 opened=1;wasPaused=universePause;pausedByConsole=!multiPlayerGame;if(pausedByConsole)universePause=TRUE;
                 keyClearAll();SDL_StartTextInput();historyIndex=historyCount;
-                if(!lineCount){output("OPENHW CONSOLE  /  ` OR ESC TO CLOSE");output("player.additem RU <value>  |  player.restorehealth");}
+                if(!lineCount){output("OPENHW CONSOLE  /  ` OR ESC TO CLOSE");output("player.additem RU <value>  |  player.restorehealth");output("player.spawnitem testsphereship");}
             }
         }
         return 1;

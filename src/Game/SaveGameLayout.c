@@ -3,7 +3,7 @@
 #include <string.h>
 
 static const SaveGameLayout *(*const supportedLayouts[])(void) = {
-    saveLayoutCurrent, saveLayoutCataclysm02, saveLayoutCataclysm01, saveLayoutClassic
+    saveLayoutCurrent, saveLayoutTestSphere, saveLayoutCataclysm03, saveLayoutCataclysm02, saveLayoutCataclysm01, saveLayoutClassic
 };
 
 int saveLayoutSupportsShipCount(unsigned shipCount)

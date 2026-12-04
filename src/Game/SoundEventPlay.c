@@ -18,6 +18,7 @@
 #include "RemasteredPresentation.h"
 #include "SoundEventDefs.h"
 #include "SoundEventPrivate.h"
+#include "CataclysmShips.h"
 #include "soundlow.h"
 #include "Switches.h"
 #include "UnivUpdate.h"
@@ -180,7 +181,10 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 	
 				dbgAssertOrIgnore(gun != NULL);
 				dbgAssertOrIgnore(gun->gunstatic != NULL);
-				if (gun->gunstatic->gunsoundtype >= GunEventsLUT->numobjects)
+				const sdword soundRow = cataclysmAudio &&
+				    gun->gunstatic->cataWeaponClass == CATA_INFECTION_WEAPON_CLASS ?
+				    18 /* Retail GS_BeastWeapon */ : gun->gunstatic->gunsoundtype;
+				if (soundRow >= GunEventsLUT->numobjects)
 				{
 					break;
 				}
@@ -216,7 +220,7 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 								   * (1.0f - ship->soundevent.coverage));
 					pan = getPanAngle(ship->posinfo.position, ship->staticinfo->staticheader.staticCollInfo.approxcollspheresize, dist);
 					
-					handle = splayEPRV(GunBank, SEpatch(GunEventsLUT, gun->gunstatic->gunsoundtype, event), tempEQ, pan, priority, vol);
+					handle = splayEPRV(GunBank, SEpatch(GunEventsLUT, soundRow, event), tempEQ, pan, priority, vol);
 					ship->soundevent.gunHandle = handle;
 				}
 				else	// event = Gun_WeaponMove
@@ -248,7 +252,13 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 				ship = (Ship *)object;
 				shipclass = ship->staticinfo->shipclass;
 
-				if (SEinrange(shipclass, dist))
+				if (cataclysmAudio)
+				{
+					vol = SEcataclysmShipSoundVolume(ship, shipclass, event != ShipCmn_Engine, dist, tempEQ);
+					if (vol <= SOUND_VOL_MIN)
+						break;
+				}
+				if (cataclysmAudio || SEinrange(shipclass, dist))
 				{
 					if (event == ShipCmn_Engine)
 					{
@@ -271,7 +281,8 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 							priority = SOUND_PRIORITY_MAX;
 						}
 						
-						vol = SEequalize(shipclass, dist, tempEQ);
+						if (!cataclysmAudio)
+							vol = SEequalize(shipclass, dist, tempEQ);
 					
 						if ((shipclass == CLASS_Fighter) ||
 							(shipclass == CLASS_Corvette))
@@ -281,7 +292,8 @@ sdword soundEventPlay(void *object, sdword event, Gun *gun)
 					}
 					else
 					{
-						vol = SEequalize(shipclass + AMBIENT_OFFSET, dist, tempEQ);
+						if (!cataclysmAudio)
+							vol = SEequalize(shipclass + AMBIENT_OFFSET, dist, tempEQ);
 						vol = (sword)(vol * (1.0f - ship->soundevent.coverage));
 					}
 	

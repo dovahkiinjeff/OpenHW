@@ -12,6 +12,13 @@ Universe universe;
 MaxSelection selSelected;
 bool32 gameIsRunning=TRUE,multiPlayerGame=FALSE,universePause=FALSE;
 static int checks,keyClears;
+static int sphereSpawns;
+bool32 gameConsoleSpawnTestSphere(char *reply, size_t capacity)
+{
+    ++sphereSpawns;
+    snprintf(reply, capacity, "Test Sphere Ship");
+    return TRUE;
+}
 sdword MAIN_WindowWidth=1280,MAIN_WindowHeight=720,primModeEnabled=0;
 void keyClearAll(void){++keyClears;}
 #define CHECK(x) do{++checks;if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
@@ -29,6 +36,13 @@ int main(void)
 {
     char reply[384];ShipStaticInfo info={0};Ship *ships;int i;
     universe.curPlayerPtr=&universe.players[0];universe.players[0].resourceUnits=50;
+    CHECK(gameConsoleExecute("player.spawnitem TestSphereShip",reply,sizeof(reply)));
+    CHECK(!gameConsoleExecute("player.spawnitem testsphereship extra",reply,sizeof(reply)));
+    CHECK(!gameConsoleExecute("player.spawnitem destroyer",reply,sizeof(reply)));
+    multiPlayerGame=TRUE;
+    CHECK(!gameConsoleExecute("player.spawnitem testsphereship",reply,sizeof(reply)));
+    multiPlayerGame=FALSE;
+    CHECK(sphereSpawns==1);
     CHECK(gameConsoleExecute("player.additem RU 250",reply,sizeof(reply)));CHECK(universe.players[0].resourceUnits==300);
     CHECK(gameConsoleExecute("  PLAYER.ADDITEM ru 0  ",reply,sizeof(reply)));CHECK(universe.players[0].resourceUnits==300);
     {const char *invalid[]={"player.additem RU -1","player.additem RU 2.5","player.additem RU 10garbage","player.additem RUs 10","player.additem RU","player.additem RU 999999999999999999999","player.additem RU +20","player.restorehealth extra","player.additemx RU 2"};

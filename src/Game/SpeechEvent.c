@@ -173,11 +173,16 @@ sdword SEcleanqueue(SPEECHQUEUE *pSQueue);
 SPEECHQUEUE speechqueue[SE_NUM_ACTORS];
 
 static bool32 cataAnimaticSpeechPlaying;
+static struct {
+    sdword event, variable;
+} cataCinematicSpeech[16];
+static unsigned cataCinematicSpeechCount;
 
 bool32 speechEventAnimaticPending(void)
 {
     sdword i,j;
-    if (cataAnimaticSpeechPlaying && !soundEventCataclysmSpeechEnded()) return TRUE;
+    if (cataCinematicSpeechCount ||
+        (cataAnimaticSpeechPlaying && !soundEventCataclysmSpeechEnded())) return TRUE;
     for(i=0;i<SE_NUM_ACTORS;i++) {
         if(speechqueue[i].status>=SOUND_PLAYING &&
            (speechqueue[i].current.event&SPEECH_TYPE_ANIMATIC))return TRUE;
@@ -239,12 +244,25 @@ void soundEventPlayCataclysmBeastEmblem(void)
         (sword)(SOUND_VOL_MAX * volSpeech), SOUND_PAN_CENTER, SOUND_MONO, (sword)phrase.bitrate,
         NULL, NULL, NULL, NULL, 0, 0.0f, 0.0f, -1, -1, FALSE);
 }
-void soundEventCataclysmSpeechSkip(void)
+static bool32 cataVoiceBusy(void)
 {
-    if(cataSpeechPlaying && enableSpeech)soundstreamvolume(streamhandle[1],-1,0.0f);
+    return enableSpeech && (soundstreamnumqueued(streamhandle[1]) > 0 || !soundstreamover(streamhandle[1]));
+}
+
+static void cataStopVoice(void)
+{
+    if (cataSpeechPlaying && cataVoiceBusy())
+        soundstreamvolume(streamhandle[1], -1, 0.0f);
     cataSpeechPlaying=FALSE;cataSpeechUntil=0;cataAnimaticSpeechPlaying=FALSE;
 }
-void soundEventCataclysmSpeech(sdword event,sdword variable)
+
+void soundEventCataclysmSpeechSkip(void)
+{
+    cataCinematicSpeechCount = 0;
+    cataStopVoice();
+}
+
+static void cataStartVoice(sdword event,sdword variable)
 {
     CataSpeechPhrase phrase;char error[256];unsigned i;sdword mapped;
     if(!hwCataSpeechPhrase((unsigned)event,variable,&phrase,error,sizeof(error))){
@@ -253,7 +271,6 @@ void soundEventCataclysmSpeech(sdword event,sdword variable)
         cataScriptFault(error);
         return;
     }
-    soundEventCataclysmSpeechSkip();
     subMessageEnded=0;
     cataSpeechUntil=universe.totaltimeelapsed+(real32)phrase.durationMilliseconds*0.001f;
     if(!enableSpeech || soundpaused)return;
@@ -272,6 +289,46 @@ void soundEventCataclysmSpeech(sdword event,sdword variable)
     cataSpeechPlaying=TRUE;
     cataAnimaticSpeechPlaying = (event & SPEECH_TYPE_ANIMATIC) != 0;
 }
+
+void soundEventCataclysmSpeech(sdword event,sdword variable)
+{
+    soundEventCataclysmSpeechSkip();
+    cataStartVoice(event, variable);
+}
+
+static void cataCinematicSpeechPump(void)
+{
+    sdword event, variable;
+
+    if (!cataCinematicSpeechCount || soundpaused) return;
+    if (cataVoiceBusy())
+    {
+        if (cataSpeechPlaying && universe.totaltimeelapsed > cataSpeechUntil + 5.0f)
+            cataStopVoice();
+        return;
+    }
+    event = cataCinematicSpeech[0].event;
+    variable = cataCinematicSpeech[0].variable;
+    --cataCinematicSpeechCount;
+    memmove(cataCinematicSpeech, cataCinematicSpeech + 1,
+            cataCinematicSpeechCount * sizeof(cataCinematicSpeech[0]));
+    cataStartVoice(event, variable);
+}
+
+static void cataQueueCinematicSpeech(sdword event, sdword variable)
+{
+    if (!enableSpeech) return;
+    if (cataCinematicSpeechCount == sizeof(cataCinematicSpeech) / sizeof(cataCinematicSpeech[0]))
+    {
+        HW_DIAG_FPRINTF(stderr, "[CataclysmSpeech] Cinematic cue queue full for event %d.\n", event & 0x7ff);
+        return;
+    }
+    cataCinematicSpeech[cataCinematicSpeechCount].event = event;
+    cataCinematicSpeech[cataCinematicSpeechCount].variable = variable;
+    ++cataCinematicSpeechCount;
+    cataCinematicSpeechPump();
+}
+
 sdword soundEventCataclysmSpeechEnded(void)
 {
     if(subMessageEnded==2){subMessageEnded=0;soundEventCataclysmSpeechSkip();return 2;}
@@ -713,6 +770,7 @@ sdword speechEventInit(void)
 
 void speechEventClose(void)
 {
+    cataCinematicSpeechCount = 0;
     cataSpeechPlaying=FALSE;cataSpeechUntil=0;
     if(cataVoiceFile>=0){fileClose(cataVoiceFile);cataVoiceFile=-1;}
     if(cataMusicFile>=0){fileClose(cataMusicFile);cataMusicFile=-1;}
@@ -748,6 +806,7 @@ void speechEventUpdate(void)
 {
     /* must call this so the streamer gets updated */
     speechQueueUpdate();
+    cataCinematicSpeechPump();
 }
 
 
@@ -1401,7 +1460,7 @@ sdword speechEventQueue(void *object, sdword event, sdword var, sdword variation
 
     if(cataAudioActive()){
         if(event & (SPEECH_TYPE_NIS | SPEECH_TYPE_ANIMATIC)){
-            soundEventCataclysmSpeech(event,var<0?0:var);return 0;
+            cataQueueCinematicSpeech(event,var<0?0:var);return 0;
         }
         return cataCommandSpeech(object,event,var,playernum);
     }
@@ -2688,7 +2747,8 @@ static sdword cataMusicStop(sdword track,real32 fade)
     sdword i;
     if(track>=0 && track!=cataMusicTrack)return SOUND_OK;
     for(i=0;i<2;i++){
-        if(enableSpeech)soundstreamvolume(musicinfo[i].handle,-1,fade);
+        if (enableSpeech && (soundstreamnumqueued(musicinfo[i].handle) > 0 || !soundstreamover(musicinfo[i].handle)))
+            soundstreamvolume(musicinfo[i].handle,-1,fade);
         musicinfo[i].status=SOUND_FREE;musicinfo[i].tracknum=musicinfo[i].nexttrack=SOUND_NOTINITED;
     }
     cataMusicTrack=-1;

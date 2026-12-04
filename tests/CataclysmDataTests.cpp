@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <set>
+#include "../src/Game/CataclysmShipMix.inc"
 
 static void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 static void put(std::vector<unsigned char>& data,size_t offset,uint32_t value){std::memcpy(data.data()+offset,&value,4);}
@@ -53,14 +54,20 @@ int main(int argc,char** argv){
         const std::string mission3Path=mission3Directory+missionFile;
         require(mission3Path=="Cataclysm\\SinglePlayer\\Mission03\\Mission03.mission",
             "Cataclysm Mission 3 resolved into the HW1 campaign namespace");
+        require(hwCampaignMissionPaths(MISSION_CATA_4_TEL_SECTOR,0,missionDirectory,sizeof(missionDirectory),missionFile,sizeof(missionFile)) &&
+            std::string(missionDirectory)+missionFile=="Cataclysm\\SinglePlayer\\Mission04\\Mission04.mission",
+            "Cataclysm Mission 4 resolved into the HW1 campaign namespace");
         require(MISSION_CATA_1_HIIGARA==19 && MISSION_CATA_2_OUTSKIRTS==20 &&
-            MISSION_CATA_3_ECCLESIAM==21 && MISSION_CATA_3_ECCLESIAM<MISSION_ENUM_COUNT,
+            MISSION_CATA_3_ECCLESIAM==21 && MISSION_CATA_4_TEL_SECTOR==22 &&
+            MISSION_CATA_4_TEL_SECTOR<MISSION_ENUM_COUNT,
             "Cataclysm mission IDs changed or cannot be saved");
         require(hwCataclysmAdjacentMission(MISSION_CATA_1_HIIGARA, 1) == MISSION_CATA_2_OUTSKIRTS &&
             hwCataclysmAdjacentMission(MISSION_CATA_2_OUTSKIRTS, -1) == MISSION_CATA_1_HIIGARA &&
             hwCataclysmAdjacentMission(MISSION_CATA_2_OUTSKIRTS, 1) == MISSION_CATA_3_ECCLESIAM &&
             hwCataclysmAdjacentMission(MISSION_CATA_3_ECCLESIAM, -1) == MISSION_CATA_2_OUTSKIRTS &&
-            hwCataclysmAdjacentMission(MISSION_CATA_3_ECCLESIAM, 1) == MISSION_ENUM_NOT_INITIALISED &&
+            hwCataclysmAdjacentMission(MISSION_CATA_3_ECCLESIAM, 1) == MISSION_CATA_4_TEL_SECTOR &&
+            hwCataclysmAdjacentMission(MISSION_CATA_4_TEL_SECTOR, -1) == MISSION_CATA_3_ECCLESIAM &&
+            hwCataclysmAdjacentMission(MISSION_CATA_4_TEL_SECTOR, 1) == MISSION_ENUM_NOT_INITIALISED &&
             hwCataclysmAdjacentMission(MISSION_1_KHARAK_SYSTEM, 1) == MISSION_ENUM_NOT_INITIALISED,
             "Cataclysm's jump crossed into the Homeworld campaign or missed its next level");
         struct {char directory[32];unsigned guard;} small={{0},0x12345678};
@@ -348,6 +355,17 @@ int main(int argc,char** argv){
             CataStartingFleet starting{};
             require(hwCataMission1StartingFleet(&starting,error,sizeof(error))!=0,error);
             std::printf("Mission 1 starting data: %d RU, %u ship entries, %u technologies.\n",starting.resources,starting.shipCount,starting.technologyCount);
+            CataShipMix shipMix{};
+            float shipEQ[CATA_EQ_BANDS]{};
+            require(cataLoadShipMix(&shipMix), "Missing owned ship mixing tables");
+            constexpr unsigned fighterAmbient = CATA_SHIP_AMBIENT_ROW + 6;
+            constexpr unsigned resourceAmbient = CATA_SHIP_AMBIENT_ROW + 7;
+            require(cataMixShipSound(&shipMix, fighterAmbient, 150.0f, 1.0f, shipEQ) == 178 &&
+                    cataMixShipSound(&shipMix, fighterAmbient, 300.0f, 1.0f, shipEQ) == 100 &&
+                    shipEQ[0] == shipMix.frequency[0][0], "Recon ambient lost its original volume/EQ curve");
+            require(cataMixShipSound(&shipMix, fighterAmbient, 1500.0f, 1.0f, shipEQ) == 0 &&
+                    cataMixShipSound(&shipMix, resourceAmbient, 1500.0f, 1.0f, shipEQ) > 0,
+                    "Recon and Worker must have distinct close-up ranges");
             for(const auto& pair:std::vector<std::pair<const char*,const char*>>{
                 {"soundfx/shipcmnevents.lut","soundfx/ships.bnk"},
                 {"soundfx/gunevents.lut","soundfx/guns.bnk"},
@@ -373,7 +391,10 @@ int main(int argc,char** argv){
                 }
                 if(!std::strcmp(pair.first,"soundfx/shipcmnevents.lut")){
                     auto patch=[&](unsigned ship,unsigned event){int16_t value;std::memcpy(&value,lut+16+(ship*events+event)*(variations+1)*2,2);return value;};
+                    require(patch(0,1)==56&&patch(16,1)==38&&patch(18,1)==39,
+                            "Recon, Processor and Kuun-Lan must use distinct retail ambient loops");
                     require(patch(1,0)==22&&patch(1,1)==-1,"Acolyte must use its retail engine and no invented ambient loop");
+                    require(patch(4,0)==20&&patch(4,1)==-1,"ACV must use its retail engine and no invented ambient loop");
                     require(patch(14,0)==26&&patch(14,1)==44,"Worker lost its distinct retail engine and ambient loop");
                     require(patch(1,6)==52&&patch(1,7)==110,"Acolyte gun-arm sounds differ from retail");
                 }

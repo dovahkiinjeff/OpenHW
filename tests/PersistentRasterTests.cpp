@@ -85,7 +85,40 @@ static std::vector<unsigned char> draw(ID3D12Device *device,ID3D12CommandQueue *
         hwglEnable(GL_TEXTURE_2D);
     }
     size_t fleetSnapshot = 0;
-    if (scenario >= 20)
+    if (scenario == 28)
+    {
+        // One white source sample and one blue ribbon sample remapped to red.
+        // The third texel contains color but has zero texture alpha.
+        const unsigned pixels[] = {0xffffffffu, 0xe20000beu, 0x000000ffu};
+        hwglLoadIdentity();
+        hwglDisable(GL_DEPTH_TEST);
+        hwglDisable(GL_ALPHA_TEST);
+        hwglDisable(GL_SCISSOR_TEST);
+        hwglClearColor(0, 0, .125f, 1);
+        hwglClear(GL_COLOR_BUFFER_BIT);
+        hwglBindTexture(GL_TEXTURE_2D, 795);
+        hwglTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        hwglTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        hwglEnable(GL_TEXTURE_2D);
+        hwglEnable(GL_BLEND);
+        hwglColor4f(1, 1, 1, 1);
+        for (unsigned sample = 0; sample < 3; ++sample)
+        {
+            const float left = -1.f + sample * (2.f / 3.f);
+            hwglBlendFunc(GL_SRC_ALPHA, sample == 0 ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+            for (unsigned layer = 0; layer < 3; ++layer)
+            {
+                hwglBegin(GL_QUADS);
+                hwglTexCoord2f((sample + .5f) / 3.f, .5f);
+                hwglVertex2f(left, -.5f);
+                hwglVertex2f(left + .6f, -.5f);
+                hwglVertex2f(left + .6f, .5f);
+                hwglVertex2f(left, .5f);
+                hwglEnd();
+            }
+        }
+    }
+    else if (scenario >= 20)
     {
         const bool multiMaterial = scenario == 26 || scenario == 27;
         hwglLoadIdentity();
@@ -737,6 +770,25 @@ int main()try{
     oldEntry.reset();
     check(gPersistentGeometryCharge==0 && gPersistentGeometryStagingCharge==0,"geometry charge leaked or underflowed after all owners retired");
     checkEffectGuides(device.Get(),queue.Get());
+    {
+        const auto beam = draw(device.Get(), queue.Get(), source, f, HWLegacyShadeState{},
+                               false, false, 28, ignored);
+        auto pixel = [&](unsigned x) {
+            std::array<uint16_t, 4> result;
+            std::memcpy(result.data(), beam.data() + (16 * 32 + x) * 8, 8);
+            return result;
+        };
+        const auto additive = pixel(5);
+        const auto red = pixel(15);
+        const auto transparent = pixel(26);
+        check(additive[0] > 0x3c00 && additive[1] > 0x3c00 && additive[2] > 0x3c00,
+              "additive reference did not exceed display white");
+        check(red[0] > 0x3800 && red[0] < 0x3c00 && red[1] == 0 &&
+              red[2] > 0 && red[2] < 0x3000, "overlapping red ribbons clipped or lost soft alpha");
+        check(transparent[0] == 0 && transparent[1] == 0 && transparent[2] == 0x3000,
+              "a zero-alpha ribbon texel changed the background");
+        std::cout << "PASS: overlapping red beam ribbons retain color and transparent edges in D3D12 readback.\n";
+    }
     hwglRegisterImmutableMesh(&source);
     HWLegacyShadeState shipShade = {};
     shipShade.parameters[0] = 1;

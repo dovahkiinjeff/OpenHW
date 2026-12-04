@@ -11,6 +11,13 @@ static sdword cataSoundShipObject(const Ship *ship)
         {MinelayerCorvette,-1,84},{MissileDestroyer,-1,85},
         {ResourceCollector,-1,88},{StandardFrigate,-1,91}};
     unsigned i;
+    switch (ship->shiptype)
+    {
+#define CATA_BEAST_SHIP(id, source, name, retailId, beastRace) case id: return retailId;
+#include "CataclysmBeastShips.def"
+#undef CATA_BEAST_SHIP
+        default: break;
+    }
     if(IS_CATA_SHIP(ship->shiptype))
     {
         unsigned index = ship->shiptype - CATA_FIRST_SHIP;

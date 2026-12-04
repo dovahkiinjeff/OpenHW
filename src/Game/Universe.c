@@ -9,7 +9,9 @@
 =============================================================================*/
 
 #include "Universe.h"
+#include "TestSphereShip.h"
 #include "CataclysmShips.h"
+#include "WeaponSandbox.h"
 #include "CataclysmDisguise.h"
 #include "CataclysmWorker.h"
 #include "CataclysmSalvage.h"
@@ -186,6 +188,10 @@ uword RacesAllowedForGivenShip[TOTAL_NUM_SHIPS] =
 #define CATA_SHIP(id, source, name, header) R1_VALID,
 #include "CataclysmShips.def"
 #undef CATA_SHIP
+    R1_VALID,
+#define CATA_BEAST_SHIP(id, source, name, retailId, beastRace) R1_VALID,
+#include "CataclysmBeastShips.def"
+#undef CATA_BEAST_SHIP
 };
 
 bool32 universeForceDefaultShip = FALSE;   //flag for forcing ships to be loaded as rave borgs
@@ -220,7 +226,23 @@ void *defaultmex = NULL;            // remove later when all stubs are taken out
 
 udword universeUpdateCounter = 0;
 
-static ShipStaticInfo ShipStaticInfoCata[TOTAL_CATA_SHIPS];
+/* The persisted Cataclysm flag stream keeps the original entries first.
+   TestSphereShip has its own statics and is deliberately absent here. */
+#define TOTAL_CATA_IMPORTED_SHIPS (TOTAL_CATA_SHIPS + TOTAL_CATA_BEAST_SHIPS)
+static ShipStaticInfo ShipStaticInfoCata[TOTAL_CATA_IMPORTED_SHIPS];
+
+static ShipType cataShipTypeForStaticIndex(unsigned index)
+{
+    return index < TOTAL_CATA_SHIPS ? CATA_FIRST_SHIP + index :
+        CATA_BEAST_FIRST + (index - TOTAL_CATA_SHIPS);
+}
+
+static ShipStaticInfo *cataShipStatic(ShipType type)
+{
+    return &ShipStaticInfoCata[IS_CATA_BEAST_SHIP(type) ?
+        TOTAL_CATA_SHIPS + type - CATA_BEAST_FIRST : type - CATA_FIRST_SHIP];
+}
+static ShipStaticInfo testSphereStatic;
 static bool32 shipStaticCataclysm[NUM_RACES][TOTAL_NUM_SHIPS];
 static bool32 derelictStaticCataclysm[NUM_DERELICTTYPES];
 ShipStaticInfo ShipStaticInfoR1[TOTAL_STD_SHIPS];
@@ -304,6 +326,10 @@ CustShipHeader *shipHeaders[TOTAL_NUM_SHIPS] =
 #define CATA_SHIP(id, source, name, header) &header,
 #include "CataclysmShips.def"
 #undef CATA_SHIP
+    &TestSphereShipHeader,
+#define CATA_BEAST_SHIP(id, source, name, retailId, beastRace) &CataBeastHeader,
+#include "CataclysmBeastShips.def"
+#undef CATA_BEAST_SHIP
 };
 
 real32 rowAvoidBy[TOTAL_NUM_SHIPS] =
@@ -1969,13 +1995,13 @@ void InitStatDerelictInfoByPath(DerelictStaticInfo *derelictStatInfo, DerelictTy
     Outputs     : missileStatInfo is filled in
     Return      :
 ----------------------------------------------------------------------------*/
-void InitStatMissileInfo(MissileStaticInfo *missileStatInfo,ShipRace race)
+static void InitStatMissileInfoByRaceDirectory(MissileStaticInfo *missileStatInfo, const char *raceDirectory)
 {
     char directory[80];
     char fullshipname[100];
     char *shipname = "Missile.shp";
 
-    strcpy(directory,ShipRaceToStr(race));
+    strcpy(directory,raceDirectory);
 //    strcat(directory,"\\Missile\\");
 #ifdef _WIN32
     strcat(directory, "\\");
@@ -1988,7 +2014,7 @@ void InitStatMissileInfo(MissileStaticInfo *missileStatInfo,ShipRace race)
 
     if (!fileExists(fullshipname,0))
     {
-        dbgMessagef("WARNING: Could not find Missile for %s",ShipRaceToStr(race));
+        dbgMessagef("WARNING: Could not find Missile for %s",raceDirectory);
         return;
     }
 
@@ -2008,6 +2034,23 @@ void InitStatMissileInfo(MissileStaticInfo *missileStatInfo,ShipRace race)
     missileStatInfo->trailWidth = -1.0f;
     missileStatInfo->trailHeight = -1.0f;
     missileStatInfo->trailStatic = trailStaticInfoParse(directory, shipname);
+}
+
+void InitStatMissileInfo(MissileStaticInfo *missileStatInfo, ShipRace race)
+{
+    InitStatMissileInfoByRaceDirectory(missileStatInfo, ShipRaceToStr(race));
+}
+
+static MissileStaticInfo cataBeastMissileStatic;
+
+MissileStaticInfo *universeCataclysmBeastMissileStatic(void)
+{
+    if (!bitTest(cataBeastMissileStatic.staticheader.infoFlags, IF_InfoLoaded))
+    {
+        InitStatMissileInfoByRaceDirectory(&cataBeastMissileStatic, "Cataclysm\\RACE_BEAST");
+        bitSet(cataBeastMissileStatic.staticheader.infoFlags, IF_InfoLoaded);
+    }
+    return &cataBeastMissileStatic;
 }
 
 /*-----------------------------------------------------------------------------
@@ -2127,19 +2170,23 @@ void InitStatShipInfo(ShipStaticInfo *statinfo,ShipType type,ShipRace race)
     char cataStem[80];
     char ownVisualShipname[80];
     char *visualDirectory,*visualShipname;
-    bool32 cataGameplay=IS_CATA_SHIP(type) ||
-        (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()) &&
+    const bool32 cataImported = IS_CATA_SHIP(type) || IS_CATA_BEAST_SHIP(type);
+    const bool32 cataRules = weaponSandboxCataclysm() ||
+        (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()));
+    bool32 cataGameplay=cataImported ||
+        (cataRules &&
          (((race==R1 || race==R2) && type<=STD_LAST_SHIP) ||
           (race==P1 && type>=P1_FIRST_SHIP && type<=P1_LAST_SHIP)));
     sdword i;
     bool32 stubbedOut;
 
-    cataAISelectProfile(singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()));
+    cataAISelectProfile(cataRules);
     statinfo->shiptype = type;
     statinfo->shiprace = race;
 
     statinfo->custshipheader = *(shipHeaders[type]);
-    if(IS_CATA_SHIP(type))statinfo->custshipheader.shiptype=type;
+    if (cataImported) statinfo->custshipheader.shiptype = type;
+    if (IS_CATA_BEAST_SHIP(type)) cataBeastConfigure(statinfo);
     cataShipConfigureCombat(statinfo);
     cataWorkerConfigure(statinfo);
     if(cataGameplay)cataSalvageConfigure(statinfo);
@@ -2147,12 +2194,13 @@ void InitStatShipInfo(ShipStaticInfo *statinfo,ShipType type,ShipRace race)
 
     shiptypestr = ShipTypeToStr(type);
 
-    if(cataGameplay && !IS_CATA_SHIP(type) && (race==R1 || race==R2))
+    if(cataGameplay && !cataImported && (race==R1 || race==R2))
     {
         snprintf(cataStem,sizeof(cataStem),"%c%s",race==R1?'k':'t',shiptypestr);
         shiptypestr=cataStem;
     }
-    strcpy(directory,(type==CataMessagePod || type==CataSlipgateLarge || type==CataEcclesiam)?"Cataclysm\\RACE_DERELICT":IS_CATA_SHIP(type)?"Cataclysm\\RACE_SECT":
+    strcpy(directory, IS_CATA_BEAST_SHIP(type) ? cataBeastOwnedDirectory(type) :
+        (type==CataMessagePod || type==CataSlipgateLarge || type==CataEcclesiam)?"Cataclysm\\RACE_DERELICT":IS_CATA_SHIP(type)?"Cataclysm\\RACE_SECT":
         cataGameplay?(race==R1?"Cataclysm\\RACE_KUSHAN":race==R2?"Cataclysm\\RACE_TAIDAN":"Cataclysm\\RACE_P1"):ShipRaceToStr(race));
 //    strcat(directory,"\\");
 //    strcat(directory,shiptypestr);
@@ -2223,7 +2271,7 @@ void InitStatShipInfo(ShipStaticInfo *statinfo,ShipType type,ShipRace race)
     }
 
     visualDirectory=directory;visualShipname=shipname;
-    if(cataGameplay && race==R1 && !IS_CATA_SHIP(type))
+    if(cataGameplay && race==R1 && !cataImported)
     {
         /* Presentation-only script passes. The SHP and gun-stat passes still
            read Cataclysm, while our model keeps its own articulation/trails. */
@@ -2287,7 +2335,11 @@ void InitStatShipInfo(ShipStaticInfo *statinfo,ShipType type,ShipRace race)
 
     scriptSetStruct(directory,shipname,ShipStaticScriptTable,(ubyte *)statinfo);
     shipStaticCataclysm[race][type]=cataGameplay;
-    if(cataGameplay)cataShipLoadEconomy(statinfo,directory,shiptypestr);
+    if (cataGameplay)
+    {
+        cataShipLoadEconomy(statinfo,directory,shiptypestr);
+        cataBeastLoadTarget(statinfo,directory,shiptypestr);
+    }
 
     if ((statinfo->repairTime) && (statinfo->repairCombatTime == 0.0f))
     {
@@ -2402,7 +2454,7 @@ void InitStatShipInfo(ShipStaticInfo *statinfo,ShipType type,ShipRace race)
 
     if (stubbedOut == FALSE)
     {
-        dockInitializeCustomFunctions(statinfo,type,race);
+        dockInitializeCustomFunctions(statinfo,type,race,cataGameplay);
     }
 
     if (ShipCanHarvest(statinfo))
@@ -2888,8 +2940,8 @@ void universeDefaultTeamColors(void)
         }
     }
     //plug default team colors into derelicts (last team color scheme, like traders)
-    for(shiptype=CATA_FIRST_SHIP;shiptype<=CATA_LAST_SHIP;shiptype++)
-        memcpy(ShipStaticInfoCata[shiptype-CATA_FIRST_SHIP].teamColor,racePlayerTable[R1],sizeof(racePlayerTable[R1]));
+    for(shiptype=0;shiptype<TOTAL_CATA_IMPORTED_SHIPS;shiptype++)
+        memcpy(ShipStaticInfoCata[shiptype].teamColor,racePlayerTable[R1],sizeof(racePlayerTable[R1]));
     for (derelicttype = 0; derelicttype < NUM_DERELICTTYPES; derelicttype++)
     {
         memcpy(derelictStaticInfos[derelicttype].teamColor, racePlayerTable[Traders], sizeof(racePlayerTable[Traders]));
@@ -3030,8 +3082,8 @@ void universeFlagNothingNeeded(void)
     ShipType extra;
     bNeededParam = FALSE;
     universeAllStaticsScan(universeInfoNeededSetCB, universeInfoNeededSetCB, universeInfoNeededSetCB, universeInfoNeededSetCB);
-    for(extra=CATA_FIRST_SHIP;extra<=CATA_LAST_SHIP;extra++)
-        bitClear(ShipStaticInfoCata[extra-CATA_FIRST_SHIP].staticheader.infoFlags,IF_InfoNeeded);
+    for(extra=0;extra<TOTAL_CATA_IMPORTED_SHIPS;extra++)
+        bitClear(ShipStaticInfoCata[extra].staticheader.infoFlags,IF_InfoNeeded);
 }
 
 ubyte bitpackTeamColor(bool8 teamColor[])
@@ -3149,8 +3201,10 @@ void universeSaveEverythingNeeded(void)
     }
 
     if(singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission())){
-        for(shiptype=CATA_FIRST_SHIP;shiptype<=CATA_LAST_SHIP;shiptype++){
-            shipstatic=GetShipStaticInfo(shiptype,R1);
+        const ShipType count = spGetCurrentMission() == MISSION_CATA_4_TEL_SECTOR ?
+            TOTAL_CATA_IMPORTED_SHIPS : TOTAL_CATA_SHIPS;
+        for(shiptype=0;shiptype<count;shiptype++){
+            shipstatic=&ShipStaticInfoCata[shiptype];
             data[0]=bitTest(shipstatic->staticheader.infoFlags,IF_InfoLoaded);
             data[1]=bitpackTeamColor(shipstatic->teamColor);data[2]=data[3]=0;
             SaveInfoNumber(TreatAsUdword(data[0]));
@@ -3162,10 +3216,11 @@ void universeSaveEverythingNeeded(void)
 static uint32_t cataReadNeededFlag(void *context){(void)context;return (uint32_t)LoadInfoNumber();}
 static void cataApplyNeededFlag(void *context,unsigned index,uint32_t packed)
 {
-    ubyte *bytes=(ubyte*)&packed;ShipType type=(ShipType)(CATA_FIRST_SHIP+index);
+    ubyte *bytes=(ubyte*)&packed;ShipType type=cataShipTypeForStaticIndex(index);
     ShipStaticInfo *info=GetShipStaticInfo(type,R1);(void)context;
     bitSetTo(info->staticheader.infoFlags,IF_InfoNeeded,bytes[0]);
-    rmEnableShip(R1,type,bytes[0]);unbitpackTeamColor(info->teamColor,bytes[1]);
+    if (!IS_CATA_BEAST_SHIP(type)) rmEnableShip(R1,type,bytes[0]);
+    unbitpackTeamColor(info->teamColor,bytes[1]);
 }
 void universeLoadEverythingNeeded(void)
 {
@@ -3242,12 +3297,12 @@ void universeLoadEverythingNeeded(void)
     }
 
     if(singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission())){
-        sdword loaded=hwCataReadNeededFlags(CATA_LAST_SHIP-CATA_FIRST_SHIP+1,
+        sdword loaded=hwCataReadNeededFlags(TOTAL_CATA_IMPORTED_SHIPS,
             INFO_NEEDED_FLAGS_DELIMITER,cataReadNeededFlag,cataApplyNeededFlag,NULL);
         if(loaded<0)dbgFatalf(DBG_Loc,"Invalid saved Cataclysm ship-load flags");
-        for(shiptype=CATA_FIRST_SHIP+loaded;shiptype<=CATA_LAST_SHIP;shiptype++){
-            shipstatic=GetShipStaticInfo(shiptype,R1);
-            bitClear(shipstatic->staticheader.infoFlags,IF_InfoNeeded);rmEnableShip(R1,shiptype,FALSE);
+        for(shiptype=loaded;shiptype<TOTAL_CATA_IMPORTED_SHIPS;shiptype++){
+            bitClear(ShipStaticInfoCata[shiptype].staticheader.infoFlags,IF_InfoNeeded);
+            if (shiptype < TOTAL_CATA_SHIPS) rmEnableShip(R1,cataShipTypeForStaticIndex((unsigned)shiptype),FALSE);
         }
         return; /* The migration reader has consumed the delimiter. */
     }
@@ -3380,7 +3435,7 @@ void universeStaticInit(void)
                 (shiprace==P1 && shiptype>=P1_FIRST_SHIP && shiptype<=P1_LAST_SHIP)) &&
                bitTest(shipstaticinfo->staticheader.infoFlags,IF_InfoLoaded) &&
                shipStaticCataclysm[shiprace][shiptype] !=
-                   (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission())))
+                   (weaponSandboxCataclysm() || (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()))))
             {
                 /* A fresh campaign switch must not retain the previous
                    campaign's combat statics just because the visual ID is the
@@ -3706,14 +3761,14 @@ void universeStaticInit(void)
 
 //    InitStatEffectInfo(&effectStaticInfo);
 
-    for(shiptype=CATA_FIRST_SHIP;shiptype<=CATA_LAST_SHIP && !hrAbortLoadingGame;shiptype++)
+    for(shiptype=0;shiptype<TOTAL_CATA_IMPORTED_SHIPS && !hrAbortLoadingGame;shiptype++)
     {
-        shipstaticinfo=GetShipStaticInfo(shiptype,R1);
+        shipstaticinfo=&ShipStaticInfoCata[shiptype];
         if(bitTest(shipstaticinfo->staticheader.infoFlags,IF_InfoNeeded))
         {
             if(!bitTest(shipstaticinfo->staticheader.infoFlags,IF_InfoLoaded))
             {
-                InitStatShipInfo(shipstaticinfo,shiptype,R1);
+                InitStatShipInfo(shipstaticinfo,cataShipTypeForStaticIndex((unsigned)shiptype),R1);
                 if(bitTest(shipstaticinfo->staticheader.infoFlags,IF_InfoNeeded))
                 {
                     InitStatShipInfoPost(shipstaticinfo);
@@ -3874,6 +3929,7 @@ void universeNoStaticLoadedOrNeeded(void)
     }
 
     memset(ShipStaticInfoCata,0,sizeof(ShipStaticInfoCata));
+    memset(&testSphereStatic, 0, sizeof(testSphereStatic));
 
     for (asteroidtype=0;asteroidtype<NUM_ASTEROIDTYPES;asteroidtype++)
     {
@@ -4076,11 +4132,15 @@ void universeStaticCloseAllStatics(void)
         }
     }
 
-    for(shiptype=CATA_FIRST_SHIP;shiptype<=CATA_LAST_SHIP;shiptype++)
+    for(shiptype=0;shiptype<TOTAL_CATA_IMPORTED_SHIPS;shiptype++)
     {
-        ShipStaticInfo *extra=&ShipStaticInfoCata[shiptype-CATA_FIRST_SHIP];
+        ShipStaticInfo *extra=&ShipStaticInfoCata[shiptype];
         if(bitTest(extra->staticheader.infoFlags,IF_InfoLoaded))CloseStatShipInfo(extra);
     }
+    if (bitTest(testSphereStatic.staticheader.infoFlags, IF_InfoLoaded))
+        CloseStatShipInfo(&testSphereStatic);
+    if (bitTest(cataBeastMissileStatic.staticheader.infoFlags, IF_InfoLoaded))
+        CloseStatMissileInfo(&cataBeastMissileStatic);
 
     if (defaultlod != NULL)
     {
@@ -4458,10 +4518,10 @@ void universeSwitchToPlayer(uword playerIndex)
 ----------------------------------------------------------------------------*/
 ShipStaticInfo *GetShipStaticInfo(ShipType shiptype,ShipRace shiprace)
 {
-    if(IS_CATA_SHIP(shiptype))
+    if (shiptype == TestSphereShip) return &testSphereStatic;
+    if(IS_CATA_SHIP(shiptype) || IS_CATA_BEAST_SHIP(shiptype))
     {
-        ShipStaticInfo *extra=&ShipStaticInfoCata[shiptype-CATA_FIRST_SHIP];
-        dbgAssertOrIgnore(shiprace==R1);return extra;
+        dbgAssertOrIgnore(shiprace==R1);return cataShipStatic(shiptype);
     }
 
     ShipStaticInfo *raceInfo = RaceShipStaticInfos[shiprace];
@@ -4478,6 +4538,31 @@ ShipStaticInfo *GetShipStaticInfo(ShipType shiptype,ShipRace shiprace)
     return &raceInfo[offset];
 }
 
+bool32 universeLoadTestSphereStatic(void)
+{
+    ShipStaticInfo *info = &testSphereStatic;
+    if (multiPlayerGame || !singlePlayerGame || hwIsCataclysmMission(spGetCurrentMission()))
+        return FALSE;
+    if (bitTest(info->staticheader.infoFlags, IF_InfoLoaded))
+        return TRUE;
+
+    memset(info, 0, sizeof(*info));
+    memset(info->teamColor, TRUE, sizeof(info->teamColor));
+    bitSet(info->staticheader.infoFlags, IF_InfoNeeded);
+    InitStatShipInfo(info, TestSphereShip, R1);
+    if (!bitTest(info->staticheader.infoFlags, IF_InfoNeeded))
+        return FALSE;
+    if (!info->gunStaticInfo || info->gunStaticInfo->numGuns != 1 || info->hierarchySize < 2 ||
+        !(info->staticheader.staticCollInfo.collspheresize > 0.0f))
+    {
+        CloseStatShipInfo(info);
+        return FALSE;
+    }
+    InitStatShipInfoPost(info);
+    bitSet(info->staticheader.infoFlags, IF_InfoLoaded);
+    return TRUE;
+}
+
 /*-----------------------------------------------------------------------------
     Name        : GetShipStaticInfoSafe
     Description : returns ShipStaticInfo of shiptype, shiprace, NULL if not valid
@@ -4487,9 +4572,12 @@ ShipStaticInfo *GetShipStaticInfo(ShipType shiptype,ShipRace shiprace)
 ----------------------------------------------------------------------------*/
 ShipStaticInfo *GetShipStaticInfoSafe(ShipType shiptype,ShipRace shiprace)
 {
-    if(IS_CATA_SHIP(shiptype))
+    if (shiptype == TestSphereShip)
+        return shiprace == R1 && bitTest(testSphereStatic.staticheader.infoFlags, IF_InfoLoaded) ?
+            &testSphereStatic : NULL;
+    if(IS_CATA_SHIP(shiptype) || IS_CATA_BEAST_SHIP(shiptype))
     {
-        ShipStaticInfo *extra=&ShipStaticInfoCata[shiptype-CATA_FIRST_SHIP];
+        ShipStaticInfo *extra=cataShipStatic(shiptype);
         return shiprace==R1 && bitTest(extra->staticheader.infoFlags,IF_InfoLoaded)?extra:NULL;
     }
 
@@ -4592,6 +4680,8 @@ ShipStaticInfo *GetShipStaticInfoValidate(ShipType shiptype,ShipRace shiprace)
 -----------------------------------------------------------------------------*/
 void unitCapCreateShip(Ship *ship, Player *player)
 {
+    if (ship->specialFlags2 & SPECIAL_2_CataControlWithheld)
+        return;
 //    if (player->aiPlayer)
 //    {
 //        return;

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 static int checks,single,multiple,approaches,fired;
+static int beastSources, beastTargets;
 static float gunRange,closeRange;
 #define CHECK(x) do {++checks;if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}} while(0)
 void aishipGetTrajectory(Ship *ship,SpaceObjRotImpTarg *target,vector *trajectory)
@@ -21,6 +22,10 @@ void attackStraightForward(Ship *ship,SpaceObjRotImpTarg *target,real32 range,re
 bool32 gunCanShoot(Ship *ship,Gun *gun){(void)ship;return !gun->gunstatic->cataWeaponDisabled;}
 void gunShoot(Ship *ship,Gun *gun,SpaceObjRotImpTarg *target){(void)ship;(void)gun;(void)target;++fired;}
 void missileShoot(Ship *ship,Gun *gun,SpaceObjRotImpTarg *target){(void)ship;(void)gun;(void)target;++fired;}
+CustShipHeader *shipHeaders[TOTAL_NUM_SHIPS];
+CustShipHeader P1MissileCorvetteHeader;
+void cataBeastConfigureSource(ShipStaticInfo *info){(void)info;++beastSources;}
+void cataBeastAutoTarget(Ship *ship,SpaceObjRotImpTarg *target){(void)ship;(void)target;++beastTargets;}
 float hwCataWeaponDamage(unsigned weapon, unsigned armour)
 {
     static const float damage[] = {80.0f, 75.0f, 50.0f};
@@ -56,6 +61,14 @@ int main(void)
     gun.cataDefinition=FALSE;gun.cataWeaponClass=0;CHECK(!cataEnergyGun(&ship,0));
     info.shiptype=ResourceController;before=info;cataShipConfigureCombat(&info);
     CHECK(!memcmp(&info,&before,sizeof(info)));
+    memset(&info,0,sizeof(info));
+    info.shiptype=CataGeneticsModule;
+    cataBeastConfigure(&info);
+    CHECK(beastSources==1 && info.custshipheader.CustShipFire!=NULL);
+    CHECK(info.custshipheader.shiptype==CataGeneticsModule);
+    ship.attackvars.multipleAttackTargets=NULL;
+    info.custshipheader.CustShipAttackPassive(&ship,(Ship *)&target,FALSE);
+    CHECK(beastTargets==1 && single==2);
     {
         Bullet shot = {0};
         SpaceObjRotImpTarg *hit = (SpaceObjRotImpTarg *)&ship;

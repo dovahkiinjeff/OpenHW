@@ -4,6 +4,7 @@
 #include "CataclysmWorker.h"
 #include "Mesh.h"
 
+#include <math.h>
 #include <stdlib.h>
 
 #include "AIShip.h"
@@ -863,6 +864,64 @@ void DefaultShipHarvestsResource(struct Ship *ship,struct Resource *resource)
 #define R1RCASTEROID_HARVEST_ON             2
 #define R1RCASTEROID_HARVEST                3
 
+static void cataWorkerHarvestResource(Ship *ship, Resource *resource)
+{
+    const StaticCollInfo *targetBounds = &resource->staticinfo->staticheader.staticCollInfo;
+    const real32 workerRadius = ship->staticinfo->staticheader.staticCollInfo.collspheresize;
+    const real32 radius = resource->objtype == OBJ_AsteroidType ?
+        max(targetBounds->collspheresize, targetBounds->approxcollspheresize) :
+        targetBounds->approxcollspheresize;
+    const real32 standoff = radius + max(ASTEROID_HARVEST_RANGE, workerRadius + 120.0f);
+    vector trajectory, heading, desiredVelocity;
+    real32 distance, error;
+    const sdword effect = resource->objtype == OBJ_AsteroidType ? ETG_AsteroidEffect : ETG_GaseousEffect;
+
+    aishipGetTrajectory(ship, (SpaceObjRotImpTarg *)resource, &trajectory);
+    distance = fsqrt(vecMagnitudeSquared(trajectory));
+    if (distance > 0.0f)
+    {
+        vecScalarMultiply(heading, trajectory, 1.0f / distance);
+    }
+    else
+    {
+        matGetVectFromMatrixCol3(heading, ship->rotinfo.coordsys);
+    }
+    error = distance - standoff;
+    if (error > 700.0f)
+    {
+        vector destination;
+        vecScalarMultiply(destination, heading, -standoff);
+        vecAddTo(destination, resource->collInfo.collPosition);
+        if (aishipFlyToPointAvoidingObjsWithVel(ship, &destination,
+                AISHIP_PointInDirectionFlying | AISHIP_DontFlyToObscuredPoints,
+                250.0f, &resource->posinfo.velocity) & AISHIP_FLY_OBJECT_IN_WAY)
+            resource->resourceNotAccessible = UNIVERSE_UPDATE_RATE * RESOURCE_NOT_ACCESSIBLE_SECONDS;
+    }
+    else
+    {
+        const real32 speed = max(-150.0f, min(150.0f, error));
+        vecScalarMultiply(desiredVelocity, heading, speed);
+        vecAddTo(desiredVelocity, resource->posinfo.velocity);
+        aitrackVelocityVector(ship, &desiredVelocity);
+        /* A Worker pitched toward a resource cannot also point its up axis
+           straight up. Align the nozzle independently of the ship's roll. */
+        const bool32 aligned = aitrackHeadingFunc((SpaceObjRotImpTargGuidance *)ship,
+            &heading, FLYSHIP_HEADINGACCURACY, 0.0f, 0.0f, AITRACKHEADING_IGNOREUPVEC);
+        if (fabsf(error) <= 90.0f && cataWorkerExtendArm(ship) && aligned)
+        {
+            if (ship->rceffect)
+                ModifyHarvestEffect(ship->rceffect, ship, &trajectory, targetBounds->collspheresize);
+            else if (distance > 0.0f)
+                TurnHarvestEffectOn(ship, resource, &trajectory, targetBounds->collspheresize,
+                                    etgResourceEffectTable[ship->shiprace][effect]);
+            CollectResources(ship, resource);
+            return;
+        }
+    }
+    if (ship->rceffect)
+        TurnHarvestEffectOff(ship);
+}
+
 /*-----------------------------------------------------------------------------
     Name        : R1ResourcerHarvestsAsteroid
     Description : Used to be only for asteroids, now generalized
@@ -879,7 +938,11 @@ void R1ResourcerHarvestsAsteroid(struct Ship *ship,struct Resource *resource)
     etglod *lod;
     real32 resourceRadius;
 
-//    dbgAssertOrIgnore(resource->objtype == OBJ_AsteroidType);
+    if (ship->shiptype == CataWorker || ship->shiptype == CataBeastWorker)
+    {
+        cataWorkerHarvestResource(ship, resource);
+        return;
+    }
 
     switch (ship->rcstate1)
     {
@@ -905,17 +968,6 @@ void R1ResourcerHarvestsAsteroid(struct Ship *ship,struct Resource *resource)
             // deliberately fall through to R1RCASTEROID_HARVEST_ON
 
         case R1RCASTEROID_HARVEST_ON:
-            if (ship->shiptype == CataWorker)
-            {
-                aishipGetTrajectory(ship, (SpaceObjRotImpTarg *)resource, &trajectory);
-                dist = fsqrt(vecMagnitudeSquared(trajectory));
-                if (RangeToTargetGivenDist(ship, (SpaceObjRotImpTarg *)resource, dist) > ASTEROID_MAXHARVEST_RANGE)
-                {
-                    ship->rcstate1 = R1RCASTEROID_APPROACHASTEROID;
-                    break;
-                }
-                if (!cataWorkerExtendArm(ship)) break;
-            }
             // turn on harvest effect here
             if (resource->objtype == OBJ_AsteroidType)
             {
@@ -935,8 +987,6 @@ void R1ResourcerHarvestsAsteroid(struct Ship *ship,struct Resource *resource)
             aishipGetTrajectory(ship,(SpaceObjRotImpTarg *)resource,&trajectory);
             dist = fsqrt(vecMagnitudeSquared(trajectory));
             range = RangeToTargetGivenDist(ship,(SpaceObjRotImpTarg *)resource,dist);
-            if (ship->shiptype == CataWorker && range <= ASTEROID_MAXHARVEST_RANGE &&
-                !cataWorkerExtendArm(ship)) break;
             if(ship->rceffect == NULL)
             {
                 //if the effect isn't playing...lets play it...

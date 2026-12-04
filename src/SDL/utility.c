@@ -1661,6 +1661,8 @@ sdword utyNonFatalErrorWaitLoop(void)
 //needed to be made global
 bool8 etgHasBeenStarted;
 void FancyFightPreLoad(void);
+#include "ModernMapEditor.h"
+#include "WeaponSandbox.h"
 
 void gameStart(char *loadfilename)
 {
@@ -1811,7 +1813,15 @@ void gameStart(char *loadfilename)
                 teTeamColorsSet(0, teColorSchemes[0].textureColor.base, teColorSchemes[0].textureColor.detail);
             }
 
-            if (tutorial==1)
+            if (weaponSandboxActive())
+            {
+                for (i = 0; i < numPlayers; ++i)
+                {
+                    universe.players[i].race = i == 0 ? R1 : R2;
+                    snprintf(playerNames[i], sizeof(playerNames[i]), "Team %u", (unsigned)i + 1);
+                }
+            }
+            else if (tutorial==1)
             {
                 // !!! hack-o-rama (does not work with R2; Fix this Jason!)
                 //whichRaceSelected = R1;
@@ -1883,7 +1893,11 @@ void gameStart(char *loadfilename)
 
     //universeDefaultTeamColors(); NO LONGER NEEDED - levelPreInit calls this.  Also, SaveGame doesn't need this.
 
-    if (tutorial==1)
+    if (weaponSandboxActive())
+    {
+        weaponSandboxPreload();
+    }
+    else if (tutorial==1)
     {
         HorseRaceLoadingTask("Scanning tutorial requirements");
         tutPreInitTutorial(dirfile, levelfile);
@@ -2017,7 +2031,11 @@ void gameStart(char *loadfilename)
     }
 
     //now start the level
-    if (tutorial==1)
+    if (weaponSandboxActive())
+    {
+        weaponSandboxStartWorld();
+    }
+    else if (tutorial==1)
     {
         aiCurrentAIPlayer = universe.players[1].aiPlayer;
         aiCurrentAIPlayer->primaryEnemyPlayer = &universe.players[0];
@@ -2160,7 +2178,8 @@ void gameStart(char *loadfilename)
     }
     if (!hrAbortLoadingGame)
         HorseRaceLoadingPhaseComplete(HR_LOAD_EFFECTS);
-    etgSelectCataclysmEnergyFx(singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission()));
+    etgSelectCataclysmEnergyFx(weaponSandboxCataclysm() ||
+        (singlePlayerGame && hwIsCataclysmMission(spGetCurrentMission())));
     pingReset();                                            //clear out all pings
 
     //clear out any persistent subtitles
@@ -2356,6 +2375,7 @@ void gameEnd(void)
 
     ioUpdateShipTotals();
 
+    weaponSandboxShutdown();
     globalsReset();
     if (utyTest2(SS2_NetworkQueues))
     {
@@ -2784,7 +2804,10 @@ void utyLoadSinglePlayerGameGivenFilename(char *filename)
         hrAbortLoadingGame = FALSE;
     }
     else
+    {
         singlePlayerPostInit(TRUE);
+        singlePlayerReplayCheckpointIntro(filename);
+    }
 }
 
 /*-----------------------------------------------------------------------------
@@ -5047,6 +5070,14 @@ void utyTasksDispatch(void)
     Uint32 difference, remainder;
 
     tutProcessDeferredRestart();
+    /* These transitions close UI regions and run the loading renderer.
+       Run them before any tasks start processing or drawing the old UI. */
+    if (weaponSandboxPump() || modernMapEditorPump())
+    {
+        utyTaskTimerClear();
+        return;
+    }
+
     timer = SDL_GetTicks();                                 //get counter, let's assume it works
     difference = timer - utyTimerLast;                      //get difference of this frame to last frame
     utyNFrameTicks = (udword)(difference / utyTimerDivisor);

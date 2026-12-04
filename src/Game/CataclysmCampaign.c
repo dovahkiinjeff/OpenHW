@@ -8,6 +8,7 @@
 #include "AITrack.h"
 #include "CommandDefs.h"
 #include "Universe.h"
+#include "UnivUpdate.h"
 #include "SinglePlayer.h"
 #include "ResearchGUI.h"
 #include "TradeMgr.h"
@@ -105,6 +106,11 @@ bool32 cataCampaignCanLoadMission(MissionEnum mission)
     if (mission == MISSION_CATA_2_OUTSKIRTS &&
         (StrToShipType("sMimic") == (ShipType)-1 || StrToShipType("sMCV") == (ShipType)-1))
         return FALSE;
+    if (mission == MISSION_CATA_4_TEL_SECTOR &&
+        (StrToShipType("dBeastMothership") == (ShipType)-1 ||
+         StrToShipType("dEcclesiamInfected") == (ShipType)-1 ||
+         StrToShipType("bWorker") == (ShipType)-1))
+        return FALSE;
     return TRUE;
 }
 void cataCampaignResearchAllow(const char *name)
@@ -176,8 +182,35 @@ sdword cataCampaignShipsInSensorRange(GrowSelection *ships)
         if(cataCampaignShipInSensorRange(ships->selection->ShipPtr[i]))++count;
     return count;
 }
-void cataCampaignSpeech(sdword event,sdword variable){soundEventCataclysmSpeech(event,variable);}
-sdword cataCampaignSpeechEnded(void){return soundEventCataclysmSpeechEnded();}
+void cataCampaignSpeech(sdword event,sdword variable)
+{
+    AIVar *subtitle = aivarFind("CataPendingSubtitle");
+    if (subtitle) aivarDestroy(subtitle);
+    soundEventCataclysmSpeech(event,variable);
+}
+
+sdword cataCampaignSpeechEnded(void)
+{
+    AIVar *subtitle = aivarFind("CataPendingSubtitle");
+    sdword ended;
+    if (!subtitle)
+        return soundEventCataclysmSpeechEnded();
+    ended = kasfIntelEventEnded();
+    if (ended) aivarDestroy(subtitle);
+    return ended;
+}
+
+void cataCampaignSimulateSubtitle(sdword actor, sdword milliseconds, char *line)
+{
+    kasfSubtitleSimulate(actor, milliseconds, line);
+    savedSet("CataPendingSubtitle", TRUE);
+}
+
+void cataCampaignForceIntelEventEnded(void)
+{
+    kasfForceIntelEventEnded();
+    savedSet("CataPendingSubtitle", TRUE);
+}
 void cataCampaignRequestCheckpoint(sdword missionNumber,const char *title)
 {
     MissionEnum mission = spGetCurrentMission();

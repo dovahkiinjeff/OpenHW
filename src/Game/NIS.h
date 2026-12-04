@@ -221,6 +221,8 @@ typedef enum
     NEO_KeepMovingAtEnd,
     NEO_DamageLevel,
     NEO_MinimumLOD,
+    NEO_CataElectricalBolts,
+    NEO_CataBeastEffect,
     NEO_LastNEO
 }
 nisopcode;
@@ -308,6 +310,9 @@ typedef struct
     sdword parentIndex;
     splinecurve *curve[6];                      //motion paths (x,y,z,h,p,b)
     udword flags;                               //flags
+    const lodinfo *beastHull;
+    real32 beastEffectStart;
+    real32 electricalBoltsStart;
 //    bool8  bObjectDied;                         //this object has died a natural death
 }
 objectmotion;
@@ -428,6 +433,9 @@ extern bool32 nisIsRunning;
 /* True only while an NIS explicitly overrides the mission environment. */
 bool32 nisEnvironmentOverrideActive(void);
 void nisEnterCataclysmPrologue(void);
+void nisEnterCataclysmSeparation(void);
+bool32 nisRenderCataclysmSeparationDeck(const SpaceObjRotImp *object, meshdata *mesh, sdword scheme, const Camera *camera);
+void nisRenderCataclysmHullBolts(const SpaceObjRotImp *object, meshdata *mesh, const Camera *camera, real32 time);
 extern bool32 nisCaptureCamera;
 extern Camera *nisCamera;
 extern taskhandle nisTaskHandle;

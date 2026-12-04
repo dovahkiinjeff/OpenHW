@@ -717,8 +717,9 @@ bool32 madAnimationUpdate(Ship *ship, real32 timeElapsed)
         }
         else
         {                                                   //else it's a non-looping animation; clamp at the end
-            if (ship->shiptype == CataWorker &&
-                (!strcmp(animation->name, "JackOut") || !strcmp(animation->name, "DockOpen")))
+            if (((ship->shiptype == CataWorker || ship->shiptype == CataBeastWorker) &&
+                 !strcmp(animation->name, "JackOut")) ||
+                (ship->shiptype == CataWorker && !strcmp(animation->name, "DockOpen")))
             {
                 anim->time = animation->endTime;
                 anim->timeElapsed = animation->endTime - animation->startTime;

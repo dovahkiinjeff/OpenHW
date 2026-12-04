@@ -445,6 +445,7 @@ real32 smZoomMin = SM_ZoomMin;
 real32 smZoomMinFactor = SM_ZoomMinFactor;
 real32 smZoomMaxFactor = SM_ZoomMaxFactor;
 real32 smInitialDistance = SM_InitialDistance;
+static real32 smScriptSavedDistance = 0.0f;
 real32 smUniverseSizeX = SM_UniverseSizeX;
 real32 smUniverseSizeY = SM_UniverseSizeY;
 real32 smUniverseSizeZ = SM_UniverseSizeZ;
@@ -2346,6 +2347,12 @@ void smSensorsCloseForGood(void)
     }
     mouseClipToRect(NULL);                                  //make sure mouse does not stay locked to the SM viewport region
     MP_HyperSpaceFlag = FALSE;
+    smFleetIntel = FALSE;
+    if (smScriptSavedDistance > 0.0f)
+    {
+        smInitialDistance = smScriptSavedDistance;
+        smScriptSavedDistance = 0.0f;
+    }
     bitClear(tbDisable,TBDISABLE_SENSORS_USE);
     btgSetColourMultiplier(1.0f);                           //make sure we always come out of the SM with the BTG in good order
 }
@@ -4409,6 +4416,26 @@ void smUpdateParameters(void)
 ----------------------------------------------------------------------------*/
 void smShutdown(void)
 {
+}
+
+void smSensorsBeginScripted(sdword mode)
+{
+    if (mode > 1)
+    {
+        smScriptSavedDistance = smInitialDistance;
+        smInitialDistance = (real32)mode;
+    }
+    smFleetIntel = mode != 0;
+    smSensorsBegin(NULL, NULL);
+    if (!smSensorsActive)
+    {
+        smFleetIntel = FALSE;
+        if (mode > 1)
+        {
+            smInitialDistance = smScriptSavedDistance;
+            smScriptSavedDistance = 0.0f;
+        }
+    }
 }
 
 /*-----------------------------------------------------------------------------

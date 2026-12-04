@@ -45,6 +45,7 @@
 #include "CataclysmCampaign.h"
 #include "CataclysmLinking.h"
 #include "CataclysmShips.h"
+#include "WeaponSandbox.h"
 #include "SoundEvent.h"
 #include "Star3d.h"
 #include "StringSupport.h"
@@ -685,6 +686,7 @@ void LoadPreGameInfo(void)
         if (sp)
         {
             cataPreloadMissionShipColors();
+            cataBeastPreloadMission();
         }
 
         /* RTX: direct-load migration for already-captured foreign factories.
@@ -731,6 +733,8 @@ void LoadPreGameInfo(void)
 bool32 SaveGame(char *filename)
 {
     sdword i;
+
+    if (weaponSandboxActive()) return FALSE;
 
     savefile = fileOpen(filename, FF_WriteMode | FF_ReturnNULLOnFail | FF_UserSettingsPath);
     if (savefile == (filehandle)NULL)
@@ -2018,6 +2022,9 @@ Ship *LoadShip(SaveChunk *chunk)
         memcpy(ship,chunkContents(chunk),chunk->contentsSize);
     }
 
+    if (ship->shiptype == TestSphereShip && !universeLoadTestSphereStatic())
+        dbgFatal(DBG_Loc, "The Test Sphere Ship asset is required to load this save.");
+
     if (ship->flags & SOF_StaticInfoIsDynamic)
     {
         SaveChunk *statchunk = LoadNextChunk();
@@ -2686,7 +2693,8 @@ Missile *LoadMissile(SaveChunk *chunk)
 
     if(missile->missileType == MISSILE_Regular)
     {
-        missile->staticinfo = &missileStaticInfos[missile->race];
+        missile->staticinfo = missile->cataMapMineTag == CATA_BEAST_MISSILE_TAG ?
+            universeCataclysmBeastMissileStatic() : &missileStaticInfos[missile->race];
     }
     else
     {

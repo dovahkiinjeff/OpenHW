@@ -211,6 +211,7 @@ void spMainScreen(void);
 void spLockout(udword flags);
 void spMainScreenAndLockout(udword flags);
 void spUnlockout(void);
+void spUnlockoutFromScript(void);
 
 void LoadSinglePlayerGame(void);
 void SaveSinglePlayerGame(void);
@@ -227,7 +228,9 @@ void spNISletTestAttempt(sdword index);
 
 bool32 singlePlayerNISletNamesGet(char **nisname, char **scriptname, sdword nisletNumber);
 void singlePlayerPrepareMissionIntro(void);
+void singlePlayerReplayCheckpointIntro(const char *filename);
 bool32 singlePlayerCataclysmPrologue(void);
+bool32 singlePlayerCataclysmSeparationNis(void);
 bool32 singlePlayerCataclysmOpeningBattle(void);
 bool32 spFindCameraAttitude(vector *position);
 

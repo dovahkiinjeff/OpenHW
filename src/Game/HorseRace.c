@@ -52,6 +52,7 @@
 #include "Universe.h"
 #include "UnivUpdate.h"
 #include "utility.h"
+#include "WeaponSandbox.h"
 #include "MissionLoadProgress.h"
 #include "../Network/MatchRules.h"
 #include "../Network/DedicatedServer.h"
@@ -107,6 +108,7 @@ static sdword JustInit;
 static sdword localbar;
 static bool32 hrLoadingDrawInProgress = FALSE;
 static bool32 hrWarmupNextRender = FALSE;
+static Camera hrWarmupCamera;
 static Uint64 hrLoadingLastDraw = 0;
 
 // Pixels and info about the background image chosen
@@ -114,7 +116,6 @@ static bool32 hrBackgroundInitFrame = 0;
 static long hrBackgroundDirty = 0;
 bool32 hrBackgroundReinit = FALSE;
 static long hrBackXSize, hrBackYSize;
-static GLfloat hrBackXFrac, hrBackYFrac;
 static GLuint hrBackgroundTexture = 0;
 
 static bool32 hrScaleMissionLoadingScreens = HR_SCALE_MISSION_LOADING_SCREENS;
@@ -338,6 +339,7 @@ static void hrDrawLoadingPanel(void)
         if (networkRows < 0 || networkRows > MAX_MULTIPLAYER_PLAYERS) networkRows = 0;
         sdword panelHeight, x, y, textWidth, row;
         sdword missionIndex = spGetCurrentMission();
+        bool32 sandbox = weaponSandboxActive();
         hwMissionLoadProgressSnapshot(&loading);
         percent = (real32)loading.percentHundredths / 10000.0f;
         if (hrModernBodyFont == 0)
@@ -373,7 +375,10 @@ static void hrDrawLoadingPanel(void)
         accent = panel;
         accent.x1 = accent.x0 + uiScaleSize(4);
         primRectSolid2(&accent, colRGB(222, 162, 62));
-        if (!singlePlayerGame)
+        if (sandbox)
+            snprintf(mission, sizeof(mission), "WEAPON SANDBOX / %s",
+                     weaponSandboxCataclysm() ? "CATACLYSM" : "HOMEWORLD");
+        else if (!singlePlayerGame)
             snprintf(mission, sizeof(mission), "%s / %.70s", multiPlayerGame ? "MULTIPLAYER" : "SKIRMISH",
                 tpGameCreated.DisplayMapName[0] ? tpGameCreated.DisplayMapName : "LOCAL BATTLE");
         else if (missionIndex >= 0 && missionIndex <
@@ -386,19 +391,25 @@ static void hrDrawLoadingPanel(void)
         x = panel.x0 + padding;
         y = panel.y0 + padding;
         textWidth = panel.x1 - padding - x;
-        hrLoadingPrintFit(x, y, textWidth, colRGB(222, 162, 62), "FLEET COMMAND / TRANSIT");
+        hrLoadingPrintFit(x, y, textWidth, colRGB(222, 162, 62),
+                          sandbox ? "FLEET WORKSHOP" : "FLEET COMMAND / TRANSIT");
         y += lineHeight;
         fontMakeCurrent(hrModernHeadingFont);
         hrLoadingPrintFit(x, y, textWidth, colRGB(225, 222, 206), mission);
         y += headingHeight + gap;
         fontMakeCurrent(hrModernBodyFont);
-        snprintf(line, sizeof(line), "%s", loading.currentPhase >= 0 &&
-            loading.currentPhase < HW_MISSION_LOAD_PHASE_COUNT ? stages[loading.currentPhase] : "PREPARING MISSION");
+        if (sandbox && loading.currentPhase == 2)
+            snprintf(line, sizeof(line), "BUILDING TEST ARENA");
+        else if (loading.currentPhase > 0 && loading.currentPhase < HW_MISSION_LOAD_PHASE_COUNT)
+            snprintf(line, sizeof(line), "%s", stages[loading.currentPhase]);
+        else
+            snprintf(line, sizeof(line), "%s", sandbox ? "PREPARING ARENA" : stages[0]);
         hrLoadingPrintFit(x, y, textWidth, colRGB(105, 184, 196), line);
         y += lineHeight;
         hrLoadingPrintFit(x, y, textWidth, colRGB(225, 222, 206),
             loading.phasesComplete == loading.totalPhases ?
-            "Mission data ready; preparing the first game frame" : loading.task);
+            (sandbox ? "Arena data ready; preparing the first game frame" :
+                       "Mission data ready; preparing the first game frame") : loading.task);
         y += lineHeight;
         hrLoadingElapsed(hrLoadingSeconds() - loading.startedSeconds, elapsed, sizeof(elapsed));
         hrLoadingElapsed(hrLoadingSeconds() - loading.taskStartedSeconds, taskElapsed, sizeof(taskElapsed));
@@ -758,65 +769,95 @@ static unsigned char *hrUpscaleArtwork(const unsigned char *source,int w,int h,i
 
 #include "LoadingArtwork.inc"
 
+static ubyte *hrDecodeArtwork(const char *path, int *width, int *height)
+{
+    int length, channels;
+    ubyte *data = hrReadOptionalArtwork(path, &length);
+    ubyte *pixels;
+
+    if (data == NULL) return NULL;
+    pixels = stbi_load_from_memory(data, length, width, height, &channels, 3);
+    free(data);
+    return pixels;
+}
+
+static ubyte *hrDecodeBundledArtwork(const char *name, int *width, int *height)
+{
+    char path[PATH_MAX];
+    char *base = SDL_GetBasePath();
+    ubyte *pixels = NULL;
+
+    /* Portable UI assets sit beside the executable under Data/UI, outside
+       the game-data root used for campaign files and screenshot lists. */
+    if (base != NULL)
+    {
+        int length = snprintf(path, sizeof(path), "%sData/UI/%s", base, name);
+        SDL_free(base);
+        if (length > 0 && length < (int)sizeof(path))
+            pixels = hrDecodeArtwork(path, width, height);
+    }
+    if (pixels == NULL)
+    {
+        snprintf(path, sizeof(path), "UI/%s", name);
+        pixels = hrDecodeArtwork(path, width, height);
+    }
+    return pixels;
+}
+
 void hrInitBackground(void)
 {
     char hrImageName[PATH_MAX];
-    ubyte *fileData;
-    int width, height, channels;
+    ubyte *pixels, *upscaled = NULL;
+    int width, height;
+    real32 factor;
+    GLint unpackAlignment;
+    bool32 sandbox = weaponSandboxActive();
 
-    hrImageName[0] = 0;
-    if (singlePlayerGame)
+    if (sandbox)
     {
-        hrChooseSinglePlayerBitmap(hrImageName);
+        pixels = hrDecodeBundledArtwork("fleet_plate.png", &width, &height);
     }
     else
     {
-        hrChooseRandomBitmap(hrImageName);
+        if (singlePlayerGame)
+            hrChooseSinglePlayerBitmap(hrImageName);
+        else
+            hrChooseRandomBitmap(hrImageName);
+        pixels = hrDecodeArtwork(hrImageName, &width, &height);
     }
 
-    /* No screenshot is a normal outcome on a fresh installation. */
-    {
-        int fileSize = 0;
-        fileData = hrReadOptionalArtwork(hrImageName, &fileSize);
-        if (fileData == NULL)
-            fileData = hrReadOptionalArtwork("UI/concept_hangar.png", &fileSize);
-        if (fileData == NULL) return;
-    {
+    if (pixels == NULL)
+        pixels = hrDecodeBundledArtwork("concept_nebula.png", &width, &height);
+    if (pixels == NULL) return;
 
-        unsigned char *pixels = stbi_load_from_memory(fileData, fileSize, &width, &height, &channels, 3);
-        unsigned char *upscaled=NULL;GLint unpackAlignment;
-        if(!pixels||width<=0||height<=0){if(pixels)stbi_image_free(pixels);free(fileData);return;}
+    factor = fminf(3840.0f / width, 2160.0f / height);
+    if (factor > 1)
+    {
+        int outW = (int)(width * factor + 0.5f);
+        int outH = (int)(height * factor + 0.5f);
+        upscaled = hrUpscaleArtwork(pixels, width, height, outW, outH);
+        if (upscaled != NULL)
         {
-            float factor=fminf(3840.0f/width,2160.0f/height);
-            if(factor>1){
-                int outW=(int)(width*factor+.5f),outH=(int)(height*factor+.5f);
-                upscaled=hrUpscaleArtwork(pixels,width,height,outW,outH);
-                if(upscaled){width=outW;height=outH;}
-            }
+            width = outW;
+            height = outH;
         }
-        
-        hrBackXSize = width;
-        hrBackYSize = height;
+    }
 
-        glGenTextures(1, &hrBackgroundTexture);
-        trClearCurrent();
-        glBindTexture(GL_TEXTURE_2D, hrBackgroundTexture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glGetIntegerv(GL_UNPACK_ALIGNMENT,&unpackAlignment);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, hrBackXSize, hrBackYSize,
-                    0, GL_RGB, GL_UNSIGNED_BYTE, upscaled?upscaled:pixels);
-        glPixelStorei(GL_UNPACK_ALIGNMENT,unpackAlignment);free(upscaled);
-        
-        stbi_image_free(pixels);
-        free(fileData);
-        
-        hrBackXFrac = 1.0f;
-        hrBackYFrac = 1.0f;
-    }
-    }
+    hrBackXSize = width;
+    hrBackYSize = height;
+    glGenTextures(1, &hrBackgroundTexture);
+    trRGBTextureMakeCurrent(hrBackgroundTexture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlignment);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height,
+                 0, GL_RGB, GL_UNSIGNED_BYTE, upscaled != NULL ? upscaled : pixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+    free(upscaled);
+    stbi_image_free(pixels);
 }
 
 void hrRectSolidTextured2(rectangle *rect)
@@ -897,54 +938,57 @@ void hrDrawBackground(void)
     {
         real32 imageAspect = (real32)hrBackXSize / (real32)hrBackYSize;
         real32 screenAspect = (real32)MAIN_WindowWidth / (real32)MAIN_WindowHeight;
-        real32 u0 = 0.0f, u1 = hrBackXFrac;
-        real32 v0 = 0.0f, v1 = hrBackYFrac;
-        real32 drawWidth=(real32)MAIN_WindowWidth,drawHeight=(real32)MAIN_WindowHeight,left,top;
-        GLfloat v[8], t[8];
+        real32 u = 0.0f, v = 0.0f;
+        real32 left = 0.0f, top = 0.0f;
+        GLboolean cull = glIsEnabled(GL_CULL_FACE);
+        GLboolean blend = glIsEnabled(GL_BLEND);
+        GLboolean depth = glIsEnabled(GL_DEPTH_TEST);
+        GLboolean alpha = glIsEnabled(GL_ALPHA_TEST);
+        sdword oldTex;
+        udword oldMode;
 
-        sdword oldTex = rndTextureEnable(TRUE);
-        udword oldMode = rndTextureEnvironment(RTE_Replace);
-        bool32 cull = glIsEnabled(GL_CULL_FACE) ? TRUE : FALSE;
-        bool32 blend = glIsEnabled(GL_BLEND) ? TRUE : FALSE;
-        glDisable(GL_CULL_FACE);
-        glEnable(GL_BLEND);
-
-        trClearCurrent();
-        glBindTexture(GL_TEXTURE_2D, hrBackgroundTexture);
-
-        /* Fit the complete artwork. Preserve its proportions on widescreen,
-           ultrawide and portrait displays without zooming/cropping details. */
-        if (screenAspect > imageAspect)
+        if (weaponSandboxActive())
         {
-            drawWidth=drawHeight*imageAspect;
+            /* Fill the display with the ship study, preserving proportions. */
+            if (screenAspect > imageAspect)
+                v = (1.0f - imageAspect / screenAspect) * 0.5f;
+            else
+                u = (1.0f - screenAspect / imageAspect) * 0.5f;
+        }
+        else if (screenAspect > imageAspect)
+        {
+            left = (MAIN_WindowWidth - MAIN_WindowHeight * imageAspect) * 0.5f;
         }
         else
         {
-            drawHeight=drawWidth/imageAspect;
+            top = (MAIN_WindowHeight - MAIN_WindowWidth / imageAspect) * 0.5f;
         }
-        t[0] = u0; t[1] = v0;
-        t[2] = u1; t[3] = v0;
-        t[4] = u0; t[5] = v1;
-        t[6] = u1; t[7] = v1;
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_ALPHA_TEST);
+        trRGBTextureMakeCurrent(hrBackgroundTexture);
+        oldTex = rndTextureEnable(TRUE);
+        oldMode = rndTextureEnvironment(RTE_Replace);
 
-        left=(MAIN_WindowWidth-drawWidth)*.5f;top=(MAIN_WindowHeight-drawHeight)*.5f;
-        v[0] = primScreenToGLX(left);           v[1] = primScreenToGLY(top);
-        v[2] = primScreenToGLX(left+drawWidth); v[3] = primScreenToGLY(top);
-        v[4] = primScreenToGLX(left);           v[5] = primScreenToGLY(top+drawHeight);
-        v[6] = primScreenToGLX(left+drawWidth); v[7] = primScreenToGLY(top+drawHeight);
-
-        glEnableClientState(GL_VERTEX_ARRAY);
-        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-        glTexCoordPointer(2, GL_FLOAT, 0, t);
-        glVertexPointer(2, GL_FLOAT, 0, v);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glDisableClientState(GL_VERTEX_ARRAY);
-        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        glBegin(GL_TRIANGLE_STRIP);
+        glColor3ub(255, 255, 255);
+        glTexCoord2f(u, v);
+        glVertex2f(primScreenToGLX(left), primScreenToGLY(top));
+        glTexCoord2f(u, 1.0f - v);
+        glVertex2f(primScreenToGLX(left), primScreenToGLY(MAIN_WindowHeight - top));
+        glTexCoord2f(1.0f - u, v);
+        glVertex2f(primScreenToGLX(MAIN_WindowWidth - left), primScreenToGLY(top));
+        glTexCoord2f(1.0f - u, 1.0f - v);
+        glVertex2f(primScreenToGLX(MAIN_WindowWidth - left), primScreenToGLY(MAIN_WindowHeight - top));
+        glEnd();
 
         rndTextureEnvironment(oldMode);
         rndTextureEnable(oldTex);
         if (cull) glEnable(GL_CULL_FACE);
-        if (!blend) glDisable(GL_BLEND);
+        if (blend) glEnable(GL_BLEND);
+        if (depth) glEnable(GL_DEPTH_TEST);
+        if (alpha) glEnable(GL_ALPHA_TEST);
     }
 }
 
@@ -1267,14 +1311,11 @@ void horseRaceRender(void)
     if (hrWarmupNextRender)
     {
         Camera *savedCamera = mrCamera;
-        Camera *sourceCamera = (nisCaptureCamera && nisCamera) ? nisCamera :
-            &universe.mainCameraCommand.actualcamera;
-        Camera warmCamera = *sourceCamera;
         hrWarmupNextRender = FALSE;
         modernMapEditorUpdateEnvironment();
+        mrCamera = &hrWarmupCamera;
         univUpdateRenderList();
-        mrCamera = &warmCamera;
-        rndMainViewRenderFunction(&warmCamera);
+        rndMainViewRenderFunction(&hrWarmupCamera);
         mrCamera = savedCamera;
     }
 #endif
@@ -1436,7 +1477,8 @@ void horseRaceRender(void)
        OpenGL back-buffer persistence trick used after the first three draws. */
     hrDrawBackground();
 
-    regFunctionsDraw();                                //render all regions
+    if (!weaponSandboxActive() || hrAbortLoadConfirm)
+        regFunctionsDraw();
     if (!hrAbortLoadConfirm) hrDrawLoadingPanel();
     primErrorMessagePrint();
 
@@ -1473,28 +1515,63 @@ void horseRaceRender(void)
     hrLoadingDrawInProgress = FALSE;
 }
 
+#ifdef HW_ENABLE_D3D12_BACKEND
+static void hrPrepareCameraView(const Camera *camera, int mode, int maxFrames)
+{
+    int frame;
+    hwModernGraphicsSetSceneWarmup(mode);
+    for (frame = 0; frame < maxFrames && !hrAbortLoadingGame; ++frame)
+    {
+        hrWarmupCamera = *camera;
+        hrWarmupNextRender = TRUE;
+        horseRaceRender();
+        if (!hwModernGraphicsSceneWarmupPending()) break;
+    }
+    hrWarmupNextRender = FALSE;
+}
+#endif
+
 void HorseRaceWarmupScene(void)
 {
 #ifdef HW_ENABLE_D3D12_BACKEND
+    static const real32 turns[] = { 32.0f, -32.0f, 0.0f };
+    static const real32 zooms[] = { 1.30f, 1.30f, 0.68f };
+    Camera original, adjacent;
+    unsigned int view;
 #if HW_ENABLE_DIAGNOSTICS
     Uint64 startTicks;
 #endif
     if (!hrRunning || hrLoadingDrawInProgress || hrAbortLoadingGame ||
-        !gameIsRunning || !singlePlayerGame)
+        !gameIsRunning || multiPlayerGame || !hwModernGraphicsIsVisiblePresenterActive())
         return;
+    original = (nisCaptureCamera && nisCamera) ? *nisCamera :
+        universe.mainCameraCommand.actualcamera;
 #if HW_ENABLE_DIAGNOSTICS
     startTicks = SDL_GetTicks64();
     dbgMessagef("[MissionLoad] Preparing first mission scene behind loading screen.");
 #endif
     HorseRaceLoadingTask("Preparing mission graphics");
     HorseRaceLoadingRefreshNow();
-    hrWarmupNextRender = TRUE;
-    horseRaceRender();
-    /* The first replay uploads the sky; the second can safely prepare the
-       path-traced scene with that sky resident. */
-    hrWarmupNextRender = TRUE;
-    horseRaceRender();
-    hrWarmupNextRender = FALSE;
+    hrPrepareCameraView(&original, HW_SCENE_WARMUP_PRIMARY, 96);
+    if (!nisIsRunning && !nisCaptureCamera)
+    {
+        HorseRaceLoadingTask("Preparing nearby fleet views");
+        for (view = 0; view < sizeof(turns) / sizeof(turns[0]) && !hrAbortLoadingGame; ++view)
+        {
+            vector offset;
+            adjacent = original;
+            cameraRotateAbout(&adjacent, original.lookatpoint, turns[view]);
+            vecSub(offset, adjacent.eyeposition, adjacent.lookatpoint);
+            vecMultiplyByScalar(offset, zooms[view]);
+            vecAdd(adjacent.eyeposition, adjacent.lookatpoint, offset);
+            adjacent.distance *= zooms[view];
+            hrPrepareCameraView(&adjacent, HW_SCENE_WARMUP_ADJACENT, 3);
+        }
+        /* Restore render-list order, LOD choices and the actual starting view
+           before the loading screen hands control to the player. */
+        hrPrepareCameraView(&original, HW_SCENE_WARMUP_PRIMARY, 96);
+    }
+    hwModernGraphicsSetSceneWarmup(HW_SCENE_WARMUP_OFF);
 #if HW_ENABLE_DIAGNOSTICS
     dbgMessagef("[MissionLoad] First mission scene preparation complete in %llu ms.",
         (unsigned long long)(SDL_GetTicks64() - startTicks));

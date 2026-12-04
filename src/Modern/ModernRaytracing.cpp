@@ -6,6 +6,7 @@
 #include "LosslessTexelPages.h"
 #include "MaterialTextureResidency.h"
 #include "PreparedMaterialLayout.h"
+#include "ImportedMaterialMips.h"
 #include "GpuMemoryAllocator.h"
 #include "SamplerFeedbackTexture.h"
 #include "WindowsSplash.h"
@@ -498,6 +499,9 @@ std::string normalizedSurfaceTextureKey(const char *textureKey)
 }
 LosslessTexelPages<GpuSurfaceTexel> surfaceTexels(1);
 PreparedMaterialCache materialUploadCache;
+ImportedMaterialMips importedMaterialMips;
+unsigned long long importedMipHits = 0;
+unsigned long long importedMipFallbacks = 0;
 std::vector<SurfaceTextureRecord> materialRecords;
 bool surfaceTexelsDirty = true;
 
@@ -1254,7 +1258,50 @@ void trimMaterialTextures(bool refreshBudget = false, bool requirementsKnown = t
     }
 }
 
-bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResources &frame)
+bool readPreparedAssetMips(const DirectX::ScratchImage &base, const PreparedMaterialLayout &layout,
+                           unsigned int mipCount, DirectX::ScratchImage &mips)
+{
+    if (!importedMaterialMips.available() || mipCount <= 1) return false;
+    const auto width = base.GetMetadata().width;
+    const auto height = base.GetMetadata().height;
+    if (FAILED(mips.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 4, mipCount)) ||
+        mips.GetPixelsSize() != layout.bytes) return false;
+    for (unsigned int channel = 0; channel < 4; ++channel)
+    {
+        const auto *input = base.GetImage(0, channel, 0);
+        const auto first = channel * mipCount;
+        const auto firstLower = layout.offsets[first + 1];
+        const auto end = channel == 3 ? layout.bytes : layout.offsets[first + mipCount];
+        if (input->rowPitch != width * 4 || input->slicePitch != firstLower - layout.offsets[first]) return false;
+        for (unsigned int mip = 0; mip < mipCount; ++mip)
+        {
+            const auto *image = mips.GetImage(mip, channel, 0);
+            if (image->rowPitch != image->width * 4 ||
+                image->pixels != mips.GetPixels() + layout.offsets[first + mip]) return false;
+        }
+        std::memcpy(mips.GetPixels() + layout.offsets[first], input->pixels, input->slicePitch);
+        ImportedMipKey key{{}, static_cast<unsigned int>(width), static_cast<unsigned int>(height)};
+        if (mipDigest(input->pixels, input->slicePitch, key.base) &&
+            importedMaterialMips.read(key, mips.GetPixels() + firstLower, end - firstLower))
+        {
+            ++importedMipHits;
+            continue;
+        }
+        // Team paint, edited textures and legacy generated detail can change
+        // mip zero after import. Filter that channel from the real texels.
+        ++importedMipFallbacks;
+        DirectX::ScratchImage generated;
+        if (FAILED(DirectX::GenerateMipMaps(*input,
+            DirectX::TEX_FILTER_FANT | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, generated)) ||
+            generated.GetImageCount() != mipCount || generated.GetPixelsSize() != end - layout.offsets[first])
+            return false;
+        std::memcpy(mips.GetPixels() + firstLower, generated.GetPixels() + input->slicePitch, end - firstLower);
+    }
+    return true;
+}
+
+bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResources &frame,
+                            RaytracingWarmup *warmup)
 {
     // t2 remains a harmless compatibility binding. CPU texels are retained
     // for emissive proxies/deduplication, but are no longer sampled over the
@@ -1276,8 +1323,11 @@ bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResourc
             if (state.materialResidency.require(index))
                 state.requiredMaterialTextures.push_back(index);
     }
-    trimMaterialTextures();
+    trimMaterialTextures(false, !warmup || !warmup->adjacentView);
     bool uploaded = false;
+    MaterialWarmupBatch batch;
+    const auto uploadCountBefore = state.materialUploads;
+    bool complete = true;
     for (const auto textureIndex : state.requiredMaterialTextures)
     {
         auto streaming = state.streamingMaterials[textureIndex];
@@ -1293,6 +1343,19 @@ bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResourc
         desc.SampleDesc.Count = 1;
         const auto allocation = state.device->GetResourceAllocationInfo(0, 1, &desc);
         if (!allocation.SizeInBytes || allocation.SizeInBytes == ~0ull) return false;
+        if (warmup)
+        {
+            const auto resident = state.materialResidency.residentBytes();
+            const auto limit = state.materialBudgetLimitBytes;
+            if (warmup->adjacentView && (resident >= limit || allocation.SizeInBytes > limit - resident))
+                break; // Reserve the remaining budget for the real camera view.
+            if (!batch.take(allocation.SizeInBytes))
+            {
+                warmup->pending = state.materialUploads > uploadCountBefore;
+                complete = false;
+                break;
+            }
+        }
         D3D12_HEAP_PROPERTIES heap = {};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
         heap.CreationNodeMask = heap.VisibleNodeMask = 1;
@@ -1399,8 +1462,9 @@ bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResourc
                 }
                 HRESULT mipResult = S_OK;
                 if (desc.MipLevels == 1) mips = std::move(base);
-                else mipResult = DirectX::GenerateMipMaps(base.GetImages(), base.GetImageCount(),
-                    base.GetMetadata(), DirectX::TEX_FILTER_FANT | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, mips);
+                else if (!readPreparedAssetMips(base, preparedLayout, desc.MipLevels, mips))
+                    mipResult = DirectX::GenerateMipMaps(base.GetImages(), base.GetImageCount(),
+                        base.GetMetadata(), DirectX::TEX_FILTER_FANT | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, mips);
                 if (FAILED(mipResult)) { logFailure("material mip generation", mipResult); return false; }
                 if (mips.GetMetadata().mipLevels != desc.MipLevels) return false;
                 bool cacheLayoutValid = preparedLayout.bytes == mips.GetPixelsSize();
@@ -1468,9 +1532,9 @@ bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResourc
         uploaded = true;
         frame.textureStaging.push_back(upload);
     }
-    if (uploaded) trimMaterialTextures(true);
+    if (uploaded) trimMaterialTextures(!warmup, !warmup || !warmup->adjacentView);
     surfaceTexelsDirty = false;
-    return true;
+    return complete;
 }
 
 void storeInstanceTransform(float destination[3][4], const float source[16])
@@ -2433,6 +2497,13 @@ bool raytracingInitialize(ID3D12Device *device,
     }
     else hwWindowsSplashTaskSkip("renderer.dxr.feedback-pipeline", "Hardware feedback unavailable");
     state.active = true;
+    wchar_t gameRoot[32768];
+    const auto rootLength = GetEnvironmentVariableW(L"HW_PORTABLE_ROOT", gameRoot, _countof(gameRoot));
+    if (rootLength && rootLength < _countof(gameRoot))
+    {
+        try { importedMaterialMips.open(std::filesystem::path(gameRoot) / L"Development/PreparedMaterialMips.bin"); }
+        catch (...) { importedMaterialMips.close(); }
+    }
     if (state.feedbackStateObject)
         HW_DIAG_FPRINTF(stderr, "[TexturePerf] Exact-quality sampler feedback warm-mip streaming enabled (tier=%u, capture=1/60); active/in-flight materials remain fully resident.\n",
             static_cast<unsigned int>(state.samplerFeedback.tier()));
@@ -2444,6 +2515,8 @@ bool raytracingInitialize(ID3D12Device *device,
 
 void raytracingShutdown(void)
 {
+    importedMaterialMips.close();
+    importedMipHits = importedMipFallbacks = 0;
     const auto &uploadCacheStats = materialUploadCache.stats();
     if (uploadCacheStats.stores || uploadCacheStats.hits || uploadCacheStats.failures)
         HW_DIAG_FPRINTF(stderr, "[TexturePerf] Prepared material cache: %llu stores, %llu restores without texel decode/mip rebuild; %.1f MiB temporary backing, %llu I/O failures.\n",
@@ -2782,6 +2855,15 @@ void raytracingSetFrameSlot(unsigned int frameSlot)
     // ready for returning views; menus still release cold data under real
     // DXGI budget pressure. The known-scene path enforces the 512 MiB cache.
     trimMaterialTextures(false, false);
+}
+
+void raytracingReleaseCompletedStaging()
+{
+    for (auto &frame : state.frames)
+    {
+        frame.textureStaging.clear();
+        frame.streamingStaging.clear();
+    }
 }
 
 void raytracingSetJitter(float jitterX, float jitterY)
@@ -3731,7 +3813,8 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
                       const HWModernMapLightEmitter *mapLights,
                       unsigned int mapLightCount,
                       const HWModernDynamicLightEmitter *dynamicLights,
-                      unsigned int dynamicLightCount)
+                      unsigned int dynamicLightCount,
+                      RaytracingWarmup *warmup)
 {
     if (!state.active || !state.output || commands == nullptr ||
         environmentFrame == nullptr ||
@@ -3756,7 +3839,8 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
             return false;
         }
     }
-    if (!ensureMaterialTextures(commands, frame) || !uploadInstanceMotion(frame))
+    if (!ensureMaterialTextures(commands, frame, warmup) ||
+        (warmup && warmup->adjacentView) || !uploadInstanceMotion(frame))
     {
         return false;
     }
@@ -4078,8 +4162,9 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
         const auto prepared = materialUploadCache.stats();
         HW_DIAG_FPRINTF(stderr,
             "[TexturePerf] Prepared mip cache: stores=%llu restores=%llu failures=%llu; "
-            "retention target=%.1f MiB material limit=%.1f MiB.\n",
+            "imported channels=%llu generated channels=%llu; retention target=%.1f MiB material limit=%.1f MiB.\n",
             prepared.stores, prepared.hits, prepared.failures,
+            importedMipHits, importedMipFallbacks,
             static_cast<double>(materialRetentionTarget(state.materialResidency.requiredBytes(),
                 state.materialBudgetLimitBytes, state.materialAdapterBudgetBytes, true)) / (1024.0 * 1024.0),
             static_cast<double>(state.materialBudgetLimitBytes) / (1024.0 * 1024.0));

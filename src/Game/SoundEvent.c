@@ -19,7 +19,9 @@ static void hwModernGraphicsBeginAudioWork(void (*function)(void)) { if(function
 #include "../Modern/CataclysmData.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "CommandDefs.h"
 #include "FastMath.h"
@@ -271,6 +273,8 @@ real32			*RangeFloatLUT;
 FREQUENCYLUT    *FrequencyLUT;
 real32		    *FreqLUT;
 
+#include "CataclysmShipMix.inc"
+#include "WeaponSandbox.h"
 #include "CataclysmSoundBanks.inc"
 
 real32  DefaultEQ[SOUND_EQ_SIZE];
@@ -289,6 +293,18 @@ real32 volMusic = 1.0f;
 real32 volSFX = 1.0f;
 real32 volNIS = 1.0f;
 bool32 bVolMusicNoFade = FALSE;
+
+sword SEcataclysmShipSoundVolume(const Ship *ship, ShipClass shipclass, bool32 ambient, real32 distance, real32 *eq)
+{
+    unsigned row = shipclass;
+    if (!seCataShipMixReady)
+        return 0;
+    if (ship->shiptype >= CataMothershipCommand && ship->shiptype <= CATA_LAST_COMPONENT)
+        row = 10; /* CLASS_Component in Cataclysm, folded into NonCombat by OpenHW. */
+    row += ambient ? CATA_SHIP_AMBIENT_ROW : 0;
+    memcpy(eq, DefaultEQ, sizeof(DefaultEQ));
+    return (sword)cataMixShipSound(&seCataShipMix, row, distance, volSFX, eq);
+}
 
 bool32    bActorOn[4] = {TRUE, TRUE, TRUE, TRUE};
 bool32    bCommandsOn = TRUE;
@@ -990,6 +1006,42 @@ void soundEventReloadVolumes(void)
 
 #if 1
 #if SOUND
+static void SEupdateCataclysmShipAmbient(Ship *ship, sword volume, sword pan, real32 *eq)
+{
+    SOUNDEVENT *sound = &ship->soundevent;
+    real32 health = ship->health * ship->staticinfo->oneOverMaxHealth;
+    sdword event = ShipCmn_Ambient;
+
+    /* Retail 0051cd10 uses one ambient slot for healthy and damaged hulls.
+       Rows 2, 7 and 8 are Cataclysm's damage choices, with retail health cutoffs. */
+    if (health <= 0.2f)
+        event = ShipCmn_Flag | 8;
+    else if (health <= 0.4f)
+        event = ShipCmn_Flag | 7;
+    else if (health <= 0.6f)
+        event = ShipCmn_Flag | 2;
+
+    if (sound->lastAmbient != event)
+        SEstopsoundhandle(&sound->ambientHandle, SOUND_FADE_STOPNOW);
+    sound->lastAmbient = event;
+
+    if (soundover(sound->ambientHandle))
+    {
+        sdword row = SEshipSoundObject(ship);
+        sdword patch = SEpatch(ShipCmnEventsLUT, row, event);
+        sound->ambientHandle = splayEPRV(ShipBank, patch, eq, pan, SOUND_PRIORITY_LOW, volume);
+        if (sound->ambientHandle > SOUND_NOTINITED)
+            HW_DIAG_FPRINTF(stderr, "[CataShipAudio] ship=%s row=%d event=%d patch=%d volume=%d\n",
+                            ShipTypeToStr(ship->shiptype), row, event & SFX_Event_Mask, patch, volume);
+    }
+    else
+    {
+        soundvolume(sound->ambientHandle, volume);
+        soundpan(sound->ambientHandle, pan);
+        soundequalize(sound->ambientHandle, eq);
+    }
+}
+
 static void SEupdateCataclysmHyperspace(Ship *ship, ShipClass shipclass, real32 distance, sdword *voices)
 {
     // Retail 0051cd10 uses ShipEvents rows 1 and 20 during the two slice phases.
@@ -1236,7 +1288,9 @@ static void soundEventAudioUpdate(void)
 		}
 
 		// is this ship even in range to be heard?
-		if (!SEinrange(shipclass, dist))
+        if (cataclysmAudio)
+            vol = SEcataclysmShipSoundVolume(ship, shipclass, FALSE, dist, tempEQ);
+		if (cataclysmAudio ? vol <= SOUND_VOL_MIN : !SEinrange(shipclass, dist))
 		{
 			// then shut the engind down if its playing
 			SEstopengine(ship, TRUE);
@@ -1255,7 +1309,10 @@ static void soundEventAudioUpdate(void)
 
 		// figure out all the variables
 		pan = getPanAngle(ship->enginePosition, ship->staticinfo->staticheader.staticCollInfo.approxcollspheresize, dist);
-		vol = SEequalize(shipclass, dist, tempEQ);
+        if (!cataclysmAudio)
+		    vol = SEequalize(shipclass, dist, tempEQ);
+        else
+            velratio = 1.0f;
 		shipangle = SEgetAngleToCamera(ship);
 		velocity = fsqrt(vecMagnitudeSquared(ship->posinfo.velocity));
 		
@@ -1421,7 +1478,12 @@ static void soundEventAudioUpdate(void)
 
 othersounds:
 		// now we deal with the special sounds, ambients, damage ambients and random ambients			
-		if (!SEinrange(shipclass + AMBIENT_OFFSET, dist))
+        if (cataclysmAudio)
+        {
+            vol = SEcataclysmShipSoundVolume(ship, shipclass, TRUE, dist, tempEQ);
+            pan = getPanAngle(ship->enginePosition, ship->staticinfo->staticheader.staticCollInfo.approxcollspheresize, dist);
+        }
+		if (cataclysmAudio ? vol <= SOUND_VOL_MIN : !SEinrange(shipclass + AMBIENT_OFFSET, dist))
 		{
 			SEstopsoundhandle(&(ship->soundevent.specialHandle), SOUND_FADE_STOPNOW);
 			SEstopsoundhandle(&(ship->soundevent.ambientHandle), SOUND_FADE_STOPNOW);
@@ -1431,7 +1493,8 @@ othersounds:
 				SEstopsoundhandle(&(ship->soundevent.hyperspaceHandle), SOUND_FADE_STOPNOW);
 			goto playgimbles;
 		}
-		vol = SEequalize(shipclass + AMBIENT_OFFSET, dist, tempEQ);
+        if (!cataclysmAudio)
+		    vol = SEequalize(shipclass + AMBIENT_OFFSET, dist, tempEQ);
 		vol = (sword)(vol * (1.0f - ship->soundevent.coverage));
 		specialon = FALSE;
 		ambienton = TRUE;
@@ -1564,7 +1627,11 @@ othersounds:
 		}
 
 		// DAMAGE AMBIENT
-		if (ambienton)
+		if (ambienton && cataclysmAudio)
+        {
+            SEupdateCataclysmShipAmbient(ship, vol, pan, tempEQ);
+        }
+		else if (ambienton)
 		{
 			ambient = ShipCmn_Ambient;
 
@@ -1668,12 +1735,23 @@ othersounds:
 				soundequalize(ship->soundevent.ambientHandle, tempEQ);
 			}
 
+		}
+
+		if (ambienton)
+		{
 			// now we have the random ambience
 			if (ship->soundevent.randomHandle == SOUND_NOTINITED)
 			{
 				if (universe.totaltimeelapsed > ship->soundevent.nextRandom)
 				{
-					ship->soundevent.randomHandle = splayEPRV(ShipBank, SEpatch(ShipCmnEventsLUT, SEshipSoundObject(ship), ShipCmn_RandomAmbient),
+					sdword event = ShipCmn_RandomAmbient;
+                    if (cataclysmAudio)
+                    {
+                        /* Retail random ambience rows are 3 above 40% hull and 9 below. */
+                        real32 health = ship->health * ship->staticinfo->oneOverMaxHealth;
+                        event = ShipCmn_Flag | (health <= 0.4f ? 9 : 3);
+                    }
+					ship->soundevent.randomHandle = splayEPRV(ShipBank, SEpatch(ShipCmnEventsLUT, SEshipSoundObject(ship), event),
 															   tempEQ, pan, SOUND_PRIORITY_LOW, vol);
 					if (ship->soundevent.randomHandle == SOUND_NOTINITED)
 					{

@@ -63,6 +63,19 @@ typedef struct CataShipEconomy {
     float upgradeTimeModifier;
 } CataShipEconomy;
 int hwCataShipEconomy(const char *raceDirectory,const char *shipStem,CataShipEconomy *economy,char *error,size_t capacity);
+typedef struct CataBeastWeapon {
+    float cascadePoints, cascadeDelay, cascadeDistance;
+    float conversionTime, attackWindow, spinRate;
+} CataBeastWeapon;
+typedef struct CataBeastTarget {
+    int attacksRequired;
+    float cascadeCost;
+    char convertTo[64];
+} CataBeastTarget;
+int hwCataBeastWeapon(CataBeastWeapon *weapon);
+int hwCataBeastTarget(const char *ownedShipPath, CataBeastTarget *target);
+int hwCataBeastBuildCost(const char *shipName);
+int hwCataBeastBuildTime(const char *shipName);
 typedef struct CataShipNavigation {int priority;float avoidBy;} CataShipNavigation;
 int hwCataShipNavigation(const char *shipStem,CataShipNavigation *navigation,char *error,size_t capacity);
 /* In-memory adapters only; owned effect scripts and dependencies stay in place. */

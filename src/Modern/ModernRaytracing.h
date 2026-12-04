@@ -104,12 +104,21 @@ void raytracingSubmitGeometry(
    whose fence has completed before invoking this function. Returns true when
    the output contains a complete path-traced lighting image in pixel-shader
    state, plus depth and motion guidance for native-resolution DLAA. */
+struct RaytracingWarmup
+{
+    bool adjacentView = false;
+    bool pending = false;
+};
+
 bool raytracingRecord(ID3D12GraphicsCommandList *commands,
                       ID3D12Resource *environmentFrame,
                       const HWModernMapLightEmitter *mapLights,
                       unsigned int mapLightCount,
                       const HWModernDynamicLightEmitter *dynamicLights,
-                      unsigned int dynamicLightCount);
+                      unsigned int dynamicLightCount,
+                      RaytracingWarmup *warmup = nullptr);
+// Caller has waited for every submitted frame fence.
+void raytracingReleaseCompletedStaging();
 
 struct RaytracingCacheStats
 {

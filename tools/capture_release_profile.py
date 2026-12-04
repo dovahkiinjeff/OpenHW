@@ -12,7 +12,7 @@ import re
 import shutil
 from PIL import Image
 from extract_vanilla_ship_textures import read_archive, entry_bytes, decode_lif
-from release_content_policy import TEXT_TYPES, UI_PLATES, digest, verify_profile
+from release_content_policy import CATACLYSM_SKY_FILES, CATACLYSM_SKY_ROOT, TEXT_TYPES, UI_PLATES, digest, verify_profile
 from stage_release import defaults
 
 
@@ -40,6 +40,8 @@ def capture(repo, current, classic, output):
     from release_mission_authoring import select_mission_files
     for row in select_mission_files(current):
         add(row['source'],'Content/missions/'+row['name'].lower(),'authored-text')
+    for name in CATACLYSM_SKY_FILES:
+        add(data/'Missions'/name,CATACLYSM_SKY_ROOT+'/'+name,'cataclysm-mission-sky')
     for name in sorted(UI_PLATES):
         path = data/'UI'/name
         if not path.is_file(): path = repo/'assets/UI'/name

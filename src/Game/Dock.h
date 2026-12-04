@@ -40,7 +40,7 @@ typedef struct
 void dockDrawDockInfo(Ship *ship);
 #endif
 
-void dockInitializeCustomFunctions(ShipStaticInfo *statinfo,ShipType type,ShipRace race);
+void dockInitializeCustomFunctions(ShipStaticInfo *statinfo,ShipType type,ShipRace race,bool32 cataclysmRules);
 
 sdword dockFindDockIndex(char *name,DockStaticInfo *dockstaticinfo);
 /* Original Cataclysm salvage approach stages; callers retain indexed ports. */

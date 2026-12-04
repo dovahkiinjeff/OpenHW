@@ -8,6 +8,7 @@
 =============================================================================*/
 
 #include "Physics.h"
+#include "TestSphereShip.h"
 #include "ShipPilot.h"
 
 #include <math.h>
@@ -166,6 +167,12 @@ bool32 physUpdateBulletPosVel(Bullet *bullet,real32 phystimeelapsed)
     {
         case BULLET_Beam:
             ship = bullet->owner;
+            if (ship && ship->shiptype == TestSphereShip)
+            {
+                if (!testSphereBeamIsLive(bullet)) return TRUE;
+                testSphereUpdateBeamPose(bullet);
+                break;
+            }
             if (ship != NULL)
             {
                 gun = bullet->gunowner;
@@ -224,6 +231,8 @@ bool32 physUpdateBulletPosVel(Bullet *bullet,real32 phystimeelapsed)
     SET_MOVING_LINEARLY(bullet->posinfo.isMoving);
 
     bullet->timelived += phystimeelapsed;
+    if (bullet->bulletType == BULLET_Beam && testSphereBeamIsLive(bullet))
+        return FALSE;
     if (bullet->timelived > bullet->totallifetime)
     {
         return TRUE;

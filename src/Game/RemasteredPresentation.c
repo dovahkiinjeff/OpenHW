@@ -439,6 +439,7 @@ static bool32 ownsHarvestCue(const void *owner,int visual){
 bool32 rmPresentationOwnsHarvestFx(const void *ship){(void)ship;return FALSE;}
 bool32 rmPresentationOwnsHarvestSound(const void *ship){return !soundEventUsesCataclysm()&&ownsHarvestCue(ship,0);}
 void rmPresentationCaptureProjectile(const void *projectile,const void *ship,unsigned gun){
+    if (((const Ship *)ship)->shiptype == TestSphereShip) return;
     if(cataEnergyGun(ship,gun))return;
     float scale;unsigned slot;ProjectileCue *entry;const HwRmWeaponPresentation *weapon;HwRmVisualInstance *instance;
     if(!soundPlayback&&!fxPlayback)return;

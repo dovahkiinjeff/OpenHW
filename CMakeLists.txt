@@ -999,7 +999,9 @@ if(BUILD_TESTING)
         "${HW_SOURCE_DIR}/src/Game/SaveGameLayout.c"
         "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutClassic.c"
         "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutCataclysm01.c"
-        "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutCataclysm02.c")
+        "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutCataclysm02.c"
+        "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutCataclysm03.c"
+        "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutTestSphere.c")
     get_target_property(_hw_save_includes homeworld INCLUDE_DIRECTORIES)
     get_target_property(_hw_save_defines homeworld COMPILE_DEFINITIONS)
     add_executable(ai_production_tests

@@ -50,6 +50,7 @@ static unsigned paintSurfaceVariant(unsigned scheme);
 #include "Universe.h"
 #include "SinglePlayer.h"
 #include "Mesh.h"
+#include "BeamCurve.h"
 #include "MeshBadgeOverlay.h"
 static bool32 meshBadgePreview=FALSE;
 #include "RemasteredShipHod.h"
@@ -1406,6 +1407,9 @@ StaticInfo *meshNameToStaticInfo(char *fileName)
     if (length <= 0 || (size_t)length >= sizeof(typeString)) return NULL;
     memcpy(typeString, fileName, length);
     typeString[length] = 0;
+    if (singlePlayerCataclysmSeparationNis() && !strcasecmp(raceString, "RACE_BEAST") &&
+        !strcasecmp(typeString, "bSectMoship"))
+        return NULL; /* The cinematic actor registers the original texture in slot zero. */
     if (strcasecmp(raceString, "Derelicts") == 0)
     {                                                       //if it's a derelict
         type = StrToDerelictType(typeString);
@@ -1438,7 +1442,8 @@ StaticInfo *meshNameToStaticInfo(char *fileName)
     }
     else
     {
-        info = (StaticInfo *)GetShipStaticInfo(type, race);
+        /* The imported Beast ship identities share the host's R1 static table. */
+        info = (StaticInfo *)GetShipStaticInfo(type, IS_CATA_BEAST_SHIP(type) ? R1 : race);
     }
     return(info);
 }
@@ -1507,6 +1512,12 @@ static bool32 meshStaticColorSchemeEnabled(StaticInfo *info,
     }
     memcpy(rootName, fileName, rootLength);
     rootName[rootLength] = 0;
+
+    if (colorScheme == 0 && singlePlayerCataclysmSeparationNis() &&
+        !strcasecmp(rootName, "RACE_DERELICT") &&
+        !strncasecmp(separator + 1, "dBeastMothership", 16) &&
+        (separator[17] == '\\' || separator[17] == '/'))
+        return TRUE;
 
     /* Cataclysm KAS reassigns Turanic paint after loading. The static team
        table only sees the owners and schemes named by the level loader. */
@@ -2660,7 +2671,9 @@ meshdata *meshLoad(char *inFileName)
 
     char  pagedName[1024];
     char* fileName;
+    char* meshSource;
     char nativeFile[FL_Path];
+    static char mimicDetail[] = "Data\\Ships\\Mimic\\LOD0\\smimic.geo";
 
     mesh = meshTryNativeInterceptorHod(inFileName);
     if (mesh != NULL)
@@ -2678,21 +2691,31 @@ meshdata *meshLoad(char *inFileName)
     }
 
     allowPacking = mainAllowPacking;
+    fileName = inFileName;
 
-    if (allowPacking && meshPagedVersionExists(inFileName))
+    /* Keep the classic mesh identity for team colors and animation bindings.
+       The loose close-up mesh supplies geometry and texture references. */
+    if ((!strcasecmp(inFileName, "Cataclysm\\RACE_SECT\\sMimic\\Rl0\\LOD0\\sMimic.geo") ||
+         !strcasecmp(inFileName, "Cataclysm\\RACE_SECT\\sMimic\\Rl0\\LOD0\\sMimic.peo")) &&
+        fileExists(mimicDetail, FF_IgnoreBIG))
     {
-        meshPagedName(pagedName, inFileName);
-        fileName = pagedName;
+        meshSource = mimicDetail;
+        allowPacking = FALSE;
     }
     else
     {
-        fileName = inFileName;
+        if (allowPacking && meshPagedVersionExists(inFileName))
+        {
+            meshPagedName(pagedName, inFileName);
+            fileName = pagedName;
+        }
+        meshSource = fileName;
     }
 
 #ifdef _X86_64
-    fileLength = meshLoadAndConvertTo64Bit(fileName, (void **)&loadAddress);
+    fileLength = meshLoadAndConvertTo64Bit(meshSource, (void **)&loadAddress);
 #else
-    fileLength = fileLoadAlloc(fileName, (void **)&loadAddress, NonVolatile);     //load in the file
+    fileLength = fileLoadAlloc(meshSource, (void **)&loadAddress, NonVolatile);     //load in the file
 #endif
     
     memcpy(&header, loadAddress, sizeof(GeoFileHeader));
@@ -4499,7 +4522,7 @@ void meshLerpNormal(vector* c, normalentry* a, normalentry* b, real32 frac)
 ----------------------------------------------------------------------------*/
 void meshMorphedObjectRender(
     polygonobject* object1, polygonobject* object2, polyentry *uvPolys,
-    materialentry* materials, real32 frac, sdword iColorScheme)
+    materialentry* materials, real32 frac, sdword iColorScheme, const BeamCurve *curve)
 {
     sdword iPoly;
     vertexentry* vertexList1;
@@ -4536,7 +4559,9 @@ void meshMorphedObjectRender(
     vertexList2 = object2->pVertexList;
     normalList1 = object1->pNormalList;
     normalList2 = object2->pNormalList;
-    polygon = object1->pPolygonList;
+    /* The UV mesh defines the corner order for the curved ribbon. A
+       morph frame can reorder its faces without changing vertex IDs. */
+    polygon = curve != NULL ? uvPolys : object1->pPolygonList;
     uvPolygon = uvPolys;
     glBegin(GL_TRIANGLES);
 
@@ -4561,6 +4586,12 @@ void meshMorphedObjectRender(
         meshLerpVerts(&vert0, &vertexList1[polygon->iV0], &vertexList2[polygon->iV0], frac);
         meshLerpVerts(&vert1, &vertexList1[polygon->iV1], &vertexList2[polygon->iV1], frac);
         meshLerpVerts(&vert2, &vertexList1[polygon->iV2], &vertexList2[polygon->iV2], frac);
+        if (curve != NULL)
+        {
+            beamCurveWarp(&vert0, curve);
+            beamCurveWarp(&vert1, curve);
+            beamCurveWarp(&vert2, curve);
+        }
 #if MESH_MORPH_DEBUG                                        //morphed mesh debug code
         if (meshMorphDebug)
         {
@@ -4804,11 +4835,11 @@ void meshMorphedObjectRender(
 ----------------------------------------------------------------------------*/
 void meshMorphedObjectRenderTex(polygonobject* object1, polygonobject* object2,
                                 polyentry *uvPolys, materialentry* material,
-                                real32 frac, sdword iColorScheme)
+                                real32 frac, sdword iColorScheme, const BeamCurve *curve)
 {
 //    dbgMessagef("meshCurrentMaterialTex O1: 0x%lx O2: 0x%lx", object1,object2); // Something very bad was happening here. :(
     meshCurrentMaterial = meshCurrentMaterialTex;
-    meshMorphedObjectRender(object1, object2, uvPolys, material, frac, 0);
+    meshMorphedObjectRender(object1, object2, uvPolys, material, frac, 0, curve);
     meshCurrentMaterial = meshCurrentMaterialDefault;
 }
 
@@ -4917,6 +4948,17 @@ sdword meshRender(meshdata *mesh, sdword iColorScheme)
 #endif //MESH_MATERIAL_STATS
     meshCurrentMaterial = meshCurrentMaterialDefault;
     return(0);
+}
+
+void meshRenderBeastOverlay(meshdata *infected, sdword scheme, real32 blend)
+{
+    const real32 previousFade = 1.0f - meshFadeAlpha;
+    meshSetFade(1.0f - meshFadeAlpha * blend);
+    glPushMatrix();
+    glScalef(1.01f, 1.01f, 1.01f);
+    meshRender(infected, scheme);
+    glPopMatrix();
+    meshSetFade(previousFade);
 }
 
 static void meshAccumulateRestBounds(polygonobject *object, hmatrix *parent,

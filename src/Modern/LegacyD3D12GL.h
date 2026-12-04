@@ -73,6 +73,7 @@ void hwglFlush(void);
 /* Records the modern fullscreen mission environment in the native command
    stream. Returns zero when the texture/state cannot be represented safely. */
 int hwglRecordMissionSky(GLuint texture, GLfloat fade);
+int hwglRecordMissionSkyPair(GLuint packed, GLuint north, GLuint south, GLfloat fade);
 int hwglRecordBackgroundStars(GLuint texture, const float *stars, unsigned int count, float fade);
 /* Native-renderer bridge used by DXR environment lighting. The resource is
    borrowed; callers must not retain or release it. prepare-for-compute moves

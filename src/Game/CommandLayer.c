@@ -2676,7 +2676,8 @@ bool32 processMpHyperspaceingToDo(CommandToDo *movetodo)
             {
                 //individual ship is out of hyperspace...make it selectable!
                 bitSetTo(movetodo->selection->ShipPtr[i]->flags,SOF_Selectable,
-                    !(movetodo->selection->ShipPtr[i]->specialFlags2&SPECIAL_2_CataScriptControlled));
+                    !(movetodo->selection->ShipPtr[i]->specialFlags2&
+                      (SPECIAL_2_CataScriptControlled|SPECIAL_2_CataControlWithheld)));
             }
         }
         if(donehsflag == FALSE)
@@ -2692,7 +2693,8 @@ bool32 processMpHyperspaceingToDo(CommandToDo *movetodo)
         {
             //make selectable again!
             bitSetTo(movetodo->selection->ShipPtr[i]->flags,SOF_Selectable,
-                !(movetodo->selection->ShipPtr[i]->specialFlags2&SPECIAL_2_CataScriptControlled));
+                !(movetodo->selection->ShipPtr[i]->specialFlags2&
+                  (SPECIAL_2_CataScriptControlled|SPECIAL_2_CataControlWithheld)));
         }
         return(TRUE);
         break;
@@ -5315,7 +5317,8 @@ void removeShipFromMpHyperspaceing(Ship *ship)
 {
     vecZeroVector(ship->moveTo);
     vecZeroVector(ship->moveFrom);
-    bitSetTo(ship->flags,SOF_Selectable,!(ship->specialFlags2&SPECIAL_2_CataScriptControlled));
+    bitSetTo(ship->flags,SOF_Selectable,!(ship->specialFlags2&
+             (SPECIAL_2_CataScriptControlled|SPECIAL_2_CataControlWithheld)));
 }
 
 /*-----------------------------------------------------------------------------

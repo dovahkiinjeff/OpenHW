@@ -38,6 +38,29 @@ class MissionAuthoringReleaseTests(unittest.TestCase):
             root=Path(folder);path=root/'Data/Missions/Mission01.rtxmap';path.parent.mkdir(parents=True);path.write_text('RTXMAP 9\nMISSION 2\n')
             with self.assertRaisesRegex(ValueError,'Invalid mission map'):select_mission_files(root)
 
+    def test_cataclysm_exports_take_precedence_and_use_game_mission_ids(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            files = {
+                'Data/Missions/CataclysmMission03.rtxmap': 'RTXMAP 9\nMISSION 21\n',
+                'RTXExports/Maps/CataclysmMission03.rtxmap': 'RTXMAP 9\nMISSION 21\nCLOUD_RENDERER latest\n',
+                'RTXLighting/CataclysmMission03.rtxlight': 'RTXMISSIONLIGHTING 5\nenabled 1\n',
+                'RTXExports/Maps/CataclysmMission04.rtxmap': 'RTXMAP 9\nMISSION 22\n',
+            }
+            for name, data in files.items():
+                target = root/name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(data)
+            selected = select_mission_files(root)
+            self.assertEqual([r['mission'] for r in selected], [21, 21, 22])
+            self.assertEqual([r['relativeSource'] for r in selected], list(files)[1:])
+            profile = root/'profile'
+            profile.mkdir()
+            for row in selected:
+                (profile/row['name']).write_bytes(row['source'].read_bytes())
+            self.assertEqual(publish_mission_defaults(profile, root), 3)
+            self.assertEqual(verify_published_missions(profile, root)['maps'], 2)
+
     def test_archive_or_root_missions_copy_cannot_pass_runtime_verification(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);source=root/'profile/missions';source.mkdir(parents=True)

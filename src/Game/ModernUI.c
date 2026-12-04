@@ -6464,6 +6464,8 @@ static void muiMainSettingsUpdate(void)
     }
 }
 
+#include "WeaponSandbox.h"
+#include "WeaponSandboxUI.inc"
 #include "MilitaryParadeEditor.inc"
 /* Fleet Workshop hosts the integrated HOD editor. */
 

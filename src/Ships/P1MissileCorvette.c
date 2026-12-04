@@ -32,6 +32,7 @@ typedef struct
 } P1MissileCorvetteStatics;
 
 P1MissileCorvetteStatics P1MissileCorvetteStatic;
+static P1MissileCorvetteStatics CataclysmBeastMissileCorvetteStatic;
 
 scriptStructEntry P1MissileCorvetteScriptTable[] =
 {
@@ -45,7 +46,8 @@ scriptStructEntry P1MissileCorvetteScriptTable[] =
 void P1MissileCorvetteStaticInit(char *directory,char *filename,struct ShipStaticInfo *statinfo)
 {
     udword i;
-    P1MissileCorvetteStatics *corvstat = &P1MissileCorvetteStatic;
+    P1MissileCorvetteStatics *corvstat = (statinfo->shiptype == CataBeastMissileCorvette) ?
+        &CataclysmBeastMissileCorvetteStatic : &P1MissileCorvetteStatic;
 
     memset(corvstat, 0, sizeof(P1MissileCorvetteStatics));
 

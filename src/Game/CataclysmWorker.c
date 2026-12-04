@@ -375,8 +375,8 @@ static void workerStaticInit(char *directory,char *filename,ShipStaticInfo *info
 }
 void cataWorkerConfigure(ShipStaticInfo *info)
 {
-    CustShipHeader *header;if(info->shiptype!=CataWorker)return;header=&info->custshipheader;
-    memset(header,0,sizeof(*header));header->shiptype=CataWorker;header->sizeofShipSpecifics=sizeof(udword);
+    CustShipHeader *header;if(info->shiptype!=CataWorker && info->shiptype!=CataBeastWorker)return;header=&info->custshipheader;
+    memset(header,0,sizeof(*header));header->shiptype=info->shiptype;header->sizeofShipSpecifics=sizeof(udword);
     header->CustShipStaticInit=workerStaticInit;header->CustShipInit=workerInit;
     header->CustShipSpecialTarget=workerSpecial;header->CustShipHousekeep=workerHousekeep;
     header->CustShipRemoveShipReferences=workerRemoveReference;

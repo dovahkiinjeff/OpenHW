@@ -53,7 +53,11 @@ int main(void)
     CHECK(hwBackdropUsesCataclysmMapLights(MISSION_CATA_3_ECCLESIAM));
     CHECK(!hwBackdropUsesCataclysmMapLights(MISSION_3_RETURN_TO_KHARAK));
     CHECK(hwBackdropContext(1,MISSION_CATA_3_ECCLESIAM,NULL,"Cataclysm/BTG/Mission03.btg")==MISSION_CATA_3_ECCLESIAM);
-    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_3_ECCLESIAM,"Cataclysm/BTG/Mission03.btg",0)==0);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_3_ECCLESIAM,"Cataclysm/BTG/Mission03.btg",0)==MISSION_CATA_3_ECCLESIAM);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_3_ECCLESIAM,"Cataclysm/BTG/Mission03.btg",1)==0);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_3_ECCLESIAM,"BTG/ez08.btg",1)==8);
+    CHECK(hwBackdropRenderAsset(0,MISSION_CATA_3_ECCLESIAM,"Cataclysm/BTG/Mission03.btg",0)==0);
+    CHECK(hwBackdropRenderAsset(1,MISSION_3_RETURN_TO_KHARAK,"BTG/ez03.btg",0)==3);
     hwBackdropLightingName(name,sizeof(name),MISSION_CATA_3_ECCLESIAM);
     CHECK(strcmp(name,"CataclysmMission03.rtxlight")==0);
     hwBackdropMapName(name,sizeof(name),MISSION_CATA_3_ECCLESIAM);

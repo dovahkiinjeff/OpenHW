@@ -9,9 +9,33 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import release_full as full
 import openhw_updater as updater
+from release_sky_lighting import missing_pairs, valid_pair
 
 
 class ConsolidatedInstallTests(unittest.TestCase):
+    def test_lighting_requires_complete_dds_and_can_reuse_an_existing_pair(self):
+        import struct
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            installed = root/'installed'
+            installed.mkdir()
+            staged = root/'staged'
+            header = bytearray(148)
+            header[:4] = b'DDS '
+            header[84:88] = b'DX10'
+            struct.pack_into('<II', header, 12, 2048, 4096)
+            struct.pack_into('<I', header, 28, 1)
+            struct.pack_into('<I', header, 128, 95)
+            sky = installed/'mission01_sky.dds'
+            sky.write_bytes(header)
+            metadata = installed/'mission01_sky.hdrmeta'
+            metadata.write_text('HWSKYHDR1 1 0 0 1 1 1 1 0 0 0 0 1 1 256 128')
+            self.assertFalse(valid_pair(installed, 1))
+            with sky.open('r+b') as stream:
+                stream.truncate(148 + 4096*2048)
+            self.assertTrue(valid_pair(installed, 1))
+            self.assertEqual(missing_pairs(staged, installed), tuple(range(2, 17)))
+
     def test_replaces_runtime_and_preserves_player_files(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)/'game';stage=Path(temp)/'stage';root.mkdir();stage.mkdir()

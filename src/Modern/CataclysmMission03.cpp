@@ -16,6 +16,8 @@ namespace
 {
 constexpr uint32_t originalInit = 0x005e4c60;
 constexpr uint32_t originalWatch = 0x005e50d0;
+constexpr uint32_t mission04Init = 0x005ea340;
+constexpr uint32_t mission04Watch = 0x005ea950;
 constexpr uint32_t currentTeamPointer = 0x00a43ee8;
 constexpr uint32_t scopeWord = 0x00c3749c;
 constexpr uint32_t scopeHash = 0x00c374a0;
@@ -40,14 +42,42 @@ struct CampaignEntry
 };
 
 template <uint32_t Address> void invokeCallback();
+template <uint32_t Address> void invokeMission04Callback();
 
 #include "CataclysmMission03GuestAbi.inc"
+#include "CataclysmMission04GuestAbi.inc"
 
-CataScriptCallback callbackAt(uint32_t address)
+struct CampaignDefinition
 {
-    const auto found = std::lower_bound(std::begin(callbacks), std::end(callbacks), address,
-        [](const CampaignEntry &entry, uint32_t target) { return entry.address < target; });
-    return found != std::end(callbacks) && found->address == address ? found->callback : nullptr;
+    unsigned mission;
+    const CampaignEntry *firstCallback;
+    const CampaignEntry *lastCallback;
+    const CampaignApi *firstApi;
+    const CampaignApi *lastApi;
+    std::vector<CampaignGuest::Region> code;
+};
+
+const CampaignDefinition mission03{
+    3, std::begin(callbacks), std::end(callbacks), std::begin(engineApis), std::end(engineApis),
+    {{0x005e1160, 0x005e55b0},
+     {0x005f4730, 0x005f474d}, {0x006063f0, 0x00606441}, {0x00613940, 0x00613968},
+     {0x0062ca80, 0x0062ca99}, {0x00652ef0, 0x00652f09}, {0x0065f6f0, 0x0065f718}}
+};
+
+const CampaignDefinition mission04{
+    4, std::begin(mission04Callbacks), std::end(mission04Callbacks),
+    std::begin(mission04Apis), std::end(mission04Apis),
+    {{0x005e55b0, 0x005eacca}, {0x005eea30, 0x005eead3},
+     {0x005f4730, 0x005f474d}, {0x006063f0, 0x00606441}, {0x00613940, 0x00613968},
+     {0x00615ad0, 0x00615b01}, {0x00617a10, 0x00617a2d}, {0x0061eb40, 0x0061eb68},
+     {0x0062ca80, 0x0062ca99}, {0x00652ef0, 0x00652f09}, {0x0065f6f0, 0x0065f718}}
+};
+
+CataScriptCallback callbackAt(const CampaignDefinition &definition, uint32_t address)
+{
+    const auto found = std::find_if(definition.firstCallback, definition.lastCallback,
+        [address](const CampaignEntry &entry) { return entry.address == address; });
+    return found != definition.lastCallback ? found->callback : nullptr;
 }
 
 std::vector<uint8_t> verifiedImage()
@@ -75,15 +105,14 @@ std::vector<uint8_t> verifiedImage()
     return {bytes, bytes + size};
 }
 
-class Mission03Guest
+class OriginalMissionGuest
 {
 public:
-    Mission03Guest()
-        : abi([](uint32_t address, bool) { return hwCataOriginalText(address); }, callbackAt),
-          cpu(verifiedImage(), {{0x005e1160, 0x005e55b0},
-                                {0x005f4730, 0x005f474d}, {0x006063f0, 0x00606441},
-                                {0x00613940, 0x00613968}, {0x0062ca80, 0x0062ca99},
-                                {0x00652ef0, 0x00652f09}, {0x0065f6f0, 0x0065f718}},
+    explicit OriginalMissionGuest(const CampaignDefinition &definition)
+        : definition(definition),
+          abi([](uint32_t address, bool) { return hwCataOriginalText(address); },
+              [this](uint32_t address) { return callbackAt(this->definition, address); }),
+          cpu(verifiedImage(), definition.code,
               [this](uint32_t address, CampaignGuest &guest, uint32_t stack) {
                   return call(address, guest, stack);
               })
@@ -119,9 +148,9 @@ private:
 
     uint32_t call(uint32_t address, CampaignGuest &guest, uint32_t stack)
     {
-        const auto found = std::lower_bound(std::begin(engineApis), std::end(engineApis), address,
+        const auto found = std::lower_bound(definition.firstApi, definition.lastApi, address,
             [](const CampaignApi &entry, uint32_t target) { return entry.address < target; });
-        if (found == std::end(engineApis) || found->address != address || !found->signature)
+        if (found == definition.lastApi || found->address != address || !found->signature)
         {
             char message[96];
             std::snprintf(message, sizeof(message), "Unsupported original engine operation %08X", address);
@@ -134,57 +163,78 @@ private:
         return abi.encode(result);
     }
 
+    const CampaignDefinition &definition;
     CampaignGuestAbi abi;
     CampaignGuest cpu;
 };
 
-std::unique_ptr<Mission03Guest> script;
+std::unique_ptr<OriginalMissionGuest> script03;
+std::unique_ptr<OriginalMissionGuest> script04;
 
-Mission03Guest &runtime()
+OriginalMissionGuest &runtime(std::unique_ptr<OriginalMissionGuest> &script,
+                              const CampaignDefinition &definition)
 {
     if (!script)
-        script = std::make_unique<Mission03Guest>();
+        script = std::make_unique<OriginalMissionGuest>(definition);
     return *script;
+}
+
+bool missionReady(std::unique_ptr<OriginalMissionGuest> &script,
+                  const CampaignDefinition &definition)
+{
+    if (std::any_of(definition.firstApi, definition.lastApi,
+                    [](const CampaignApi &api) { return !api.signature; }))
+        return false;
+
+    try
+    {
+        runtime(script, definition);
+        return true;
+    }
+    catch (const std::exception &error)
+    {
+        std::fprintf(stderr, "[Cataclysm Mission %u] %s\n", definition.mission, error.what());
+        return false;
+    }
+}
+
+void runMissionCallback(std::unique_ptr<OriginalMissionGuest> &script,
+                        const CampaignDefinition &definition, uint32_t address)
+{
+    try
+    {
+        runtime(script, definition).run(address);
+    }
+    catch (const std::exception &error)
+    {
+        char message[256];
+        std::snprintf(message, sizeof(message), "Mission %u original callback %08X: %s",
+                      definition.mission, address, error.what());
+        cataScriptFault(message);
+    }
 }
 
 template <uint32_t Address>
 void invokeCallback()
 {
-    try
-    {
-        runtime().run(Address);
-    }
-    catch (const std::exception &error)
-    {
-        char message[256];
-        std::snprintf(message, sizeof(message), "Mission 3 original callback %08X: %s", Address, error.what());
-        cataScriptFault(message);
-    }
+    runMissionCallback(script03, mission03, Address);
+}
+
+template <uint32_t Address>
+void invokeMission04Callback()
+{
+    runMissionCallback(script04, mission04, Address);
 }
 }
 
 extern "C" int cataMission03Ready()
 {
-    for (const auto &entry : engineApis)
-    {
-        if (!entry.signature)
-            return 0;
-    }
-    try
-    {
-        runtime();
-        return 1;
-    }
-    catch (const std::exception &error)
-    {
-        std::fprintf(stderr, "[Cataclysm Mission 3] %s\n", error.what());
-        return 0;
-    }
+    return missionReady(script03, mission03);
 }
 
 extern "C" void cataMission03Init()
 {
-    script.reset();
+    script03.reset();
     invokeCallback<originalInit>();
 }
 
@@ -199,6 +249,33 @@ extern "C" const void **cataMission03FunctionTable()
         std::array<const void *, std::size(callbacks) + 1> entries{};
         for (size_t i = 0; i < std::size(callbacks); ++i)
             entries[i] = reinterpret_cast<const void *>(callbacks[i].callback);
+        return entries;
+    }();
+    return table.data();
+}
+
+extern "C" int cataMission04Ready()
+{
+    return missionReady(script04, mission04);
+}
+
+extern "C" void cataMission04Init()
+{
+    script04.reset();
+    invokeMission04Callback<mission04Init>();
+}
+
+extern "C" void cataMission04Watch()
+{
+    invokeMission04Callback<mission04Watch>();
+}
+
+extern "C" const void **cataMission04FunctionTable()
+{
+    static auto table = [] {
+        std::array<const void *, std::size(mission04Callbacks) + 1> entries{};
+        for (size_t i = 0; i < std::size(mission04Callbacks); ++i)
+            entries[i] = reinterpret_cast<const void *>(mission04Callbacks[i].callback);
         return entries;
     }();
     return table.data();

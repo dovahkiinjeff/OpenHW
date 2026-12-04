@@ -16,6 +16,7 @@
 #define CATA_MISSILE_TECH MissileWeapons
 #define CATA_ARMOUR2_TECH Chassis2
 #define CATA_ARMOUR3_TECH Chassis3
+#define CATA_INFECTION_ORGANISM_TECH ProximityDetector
 sdword cataCampaignTechSlot(const char *name);
 const char *cataCampaignTechName(TechnologyType tech);
 const char *cataCampaignTechTitle(TechnologyType tech);
@@ -35,6 +36,11 @@ uword cataCampaignInitialArmour(const struct Ship *ship);
 void cataCampaignCopyShipUpgrades(struct Ship *destination,struct Ship *source);
 void cataCampaignCameraRequestSnap(real32 distance);
 bool32 cataCampaignCameraConsumeSnap(CameraCommand *command);
+void cataCampaignCameraSetChase(bool32 enabled);
+Ship *cataCampaignCameraChaseShip(const CameraCommand *command);
+void cataCampaignCameraBeginCleeSanAttack(const Ship *source, const Ship *target, sdword convertsAt);
+void cataCampaignCameraShowCleeSanConversion(const Ship *target);
+bool32 cataCampaignCameraApplyCleeSanShot(CameraCommand *command);
 void cataCampaignInitialize(void);
 bool32 cataCampaignKeepHandoffVariable(const char *label);
 void cataCampaignInitializeArrival(void);
@@ -53,6 +59,8 @@ void cataCampaignSetMinefieldRevealed(bool32 revealed);
 bool32 cataCampaignMinefieldRevealed(void);
 void cataCampaignSpeech(sdword event,sdword variable);
 sdword cataCampaignSpeechEnded(void);
+void cataCampaignSimulateSubtitle(sdword actor, sdword milliseconds, char *line);
+void cataCampaignForceIntelEventEnded(void);
 void cataCampaignRequestCheckpoint(sdword missionNumber,const char *title);
 void cataCampaignWriteCheckpoint(void);
 void cataCampaignClearCheckpoint(void);

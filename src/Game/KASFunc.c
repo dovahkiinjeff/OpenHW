@@ -101,7 +101,6 @@ nisstatic stat1 = {0, 50, 25,  5,  3, 240, 173, 0.5f, 0.5f, 0.9f, 0.1f, 0.2f, 0.
 //current sensors manager zoom length
 extern real32 smInitialDistance;
 //stores the current sensors manager zoom length
-sdword kasStoreSMInitialDistance = 0;
 
 extern real32 SUBMESSAGE_SAFETY_TIMEOUT;
 extern real32 subMessageReturnedFalseTime;
@@ -2560,27 +2559,29 @@ sdword kasfShipsSelectIndex(GrowSelection *newShips, GrowSelection *originalShip
 // selects the ships in originalShips that are within distance of location
 sdword kasfShipsSelectNearby(GrowSelection *newShips, GrowSelection *originalShips, hvector *location, sdword distance)
 {
-    Ship *ship;
-    real32 rangeSquared = (real32)distance*(real32)distance;
-    sdword i;
+    const real32 rangeSquared = (real32)distance * (real32)distance;
+    sdword i, originalCount;
+    bool32 inPlace;
     vector loc;
-    vecGrabVecFromHVec(loc,*location);
 
-    if (newShips == NULL || newShips->selection == NULL ||
-        originalShips == NULL || originalShips->selection == NULL)
+    if (!location || !newShips || !newShips->selection ||
+        !originalShips || !originalShips->selection)
         return 0;
 
-    //  wipe the selection clean
+    vecGrabVecFromHVec(loc, *location);
+    inPlace = newShips->selection == originalShips->selection;
+    originalCount = originalShips->selection->numShips;
     newShips->selection->numShips = 0;
 
-    // add any ships close to the location to the newShips shiplist
-    for (i=0;i<originalShips->selection->numShips;i++)
+    for (i = 0; i < originalCount; ++i)
     {
-        ship = originalShips->selection->ShipPtr[i];
-
-        if (aiuFindDistanceSquared(ship->posinfo.position,loc) < rangeSquared)
+        Ship *ship = originalShips->selection->ShipPtr[i];
+        if (aiuFindDistanceSquared(ship->posinfo.position, loc) < rangeSquared)
         {
-            growSelectAddShip(newShips, ship);
+            if (inPlace)
+                newShips->selection->ShipPtr[newShips->selection->numShips++] = ship;
+            else
+                growSelectAddShip(newShips, ship);
         }
     }
 
@@ -3404,40 +3405,14 @@ void kasfForceFISensors(void)
 void kasfOpenSensors(sdword flag)
 {
     universeTurbo = FALSE;
-
-    //if flag isn't a TRUE/FALSE value
-    //note: opening the sensors manager at a given distance only
-    //      requires the "flag" variable to be larger than 1000 or
-    //      so.  If need be, values above 1 can be used to flag
-    //      different cases
-    if (flag > 1)
-    {
-        //store the sensors manager zoom length
-        kasStoreSMInitialDistance = (sdword)smInitialDistance;
-        //set the sensors manager zoom length
-        smInitialDistance         = (real32)flag;
-        smFleetIntel              = TRUE;
-    }
-    else
-    {
-        smFleetIntel = flag;
-    }
-
     spMainScreen();
-    smSensorsBegin(NULL, NULL);
+    smSensorsBeginScripted(flag);
 }
 
 void kasfCloseSensors(sdword flag)
 {
     if ((smSensorsActive) && (!smZoomingIn) && (!smZoomingOut))
     {
-        if (kasStoreSMInitialDistance)
-        {
-            //restore the sensors manager zoom length
-            smInitialDistance    = (real32)kasStoreSMInitialDistance;
-            kasStoreSMInitialDistance = 0;
-        }
-
         //flags don't do anything yet
         smSensorsClose(NULL, NULL);
         smFleetIntel = FALSE;

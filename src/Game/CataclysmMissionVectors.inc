@@ -19,3 +19,12 @@ static void cataScriptVectorRandom(hvector *out,const hvector *center,sdword rad
     vector origin={0,0,0},location=aiuGenerateRandomStandoffPoint(*(const vector *)center,(real32)radius,origin,RSP_NORMAL);
     out->x=location.x;out->y=location.y;out->z=location.z;out->w=1.0f;cataScriptClampVector(out,boundScale);
 }
+
+/* 00499020 and 004990e0 clamp spatial components to the tactical bounds. */
+static void cataScriptVectorOffset(hvector *out, const hvector *offset, real32 sign)
+{
+    const real32 bound = 100000.0f;
+    out->x = max(-bound, min(bound, out->x + sign * offset->x));
+    out->y = max(-bound, min(bound, out->y + sign * offset->y));
+    out->z = max(-bound, min(bound, out->z + sign * offset->z));
+}

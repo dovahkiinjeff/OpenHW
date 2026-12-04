@@ -13,6 +13,7 @@
 Universe universe;
 uint32_t cataKasScope;
 static char variableKey[32],timerKey[32];static AIVar variable;static int checks,destroyed;
+static Ship *dockVisitor, *dockHost;
 #define CHECK(x) do{++checks;if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 AIVar *aivarFind(char *key){snprintf(variableKey,sizeof(variableKey),"%s",key);return &variable;}
 void aivarDestroy(AIVar *value){CHECK(value==&variable);++destroyed;}
@@ -26,6 +27,11 @@ bool32 AnyOfTheseShipsAreInSelection(SelectCommand *a,SelectCommand *b){int i,j;
 sdword volPointInside(Volume *volume,vector *point){CHECK(volume!=NULL);return point->x<100;}
 sdword cataShipOriginalID(const Ship *ship){return ship->shiptype==P2Swarmer?9:0;}
 bool32 cataDisguiseIsAsteroid(const Ship *ship){return (ship->specialFlags2&SPECIAL_2_CataDisguising)!=0;}
+void kasfShipsDockStay(GrowSelection *ships, GrowSelection *hosts)
+{
+    dockVisitor = ships->selection->ShipPtr[0];
+    dockHost = hosts->selection->ShipPtr[0];
+}
 ShipRace GetValidRaceForShipType(ShipType type)
 {
     if(type==CataWorker)return R1;
@@ -38,6 +44,7 @@ ShipRace GetValidRaceForShipType(ShipType type)
 static ShipsInsideMe hangar;
 static InsideShip stowedModules[2];
 static unsigned stowedCount, restoredCount;
+static unsigned jettisonedCount;
 
 void dockEnsureShipsInside(Ship *host)
 {
@@ -69,11 +76,28 @@ void dockPutShipInside(Ship *ship, Ship *host)
 
 void dockRemoveShipFromInside(Ship *ship, Ship *host)
 {
-    Node *passenger = host->shipsInsideMe->insideList.head;
-    Node *module = passenger->next;
-    CHECK(((InsideShip *)listGetStructOfNode(module))->ship == ship);
-    passenger->next = module->next;
-    module->next = NULL;
+    LinkedList *list = &host->shipsInsideMe->insideList;
+    Node *previous = NULL;
+    Node *node;
+    for (node = list->head; node; node = node->next)
+    {
+        if (((InsideShip *)listGetStructOfNode(node))->ship == ship)
+        {
+            if (previous) previous->next = node->next;
+            else list->head = node->next;
+            if (list->tail == node) list->tail = previous;
+            node->next = NULL;
+            return;
+        }
+        previous = node;
+    }
+    CHECK(FALSE);
+}
+
+void univDeleteWipeInsideShipOutOfExistence(Ship *ship)
+{
+    CHECK(ship->howDidIDie == DEATH_Left_Behind_At_Hyperspace);
+    ++jettisonedCount;
 }
 
 static void PutShipOutsideAt(Ship *ship, vector *position, vector *velocity, real32 angle)
@@ -85,6 +109,45 @@ static void PutShipOutsideAt(Ship *ship, vector *position, vector *velocity, rea
 }
 
 #include "../src/Game/CataclysmHyperspaceModules.inc"
+
+static void testJettisonedLowerDeck(void)
+{
+    Ship host = {0}, ships[7] = {0};
+    ShipsInsideMe inside = {0};
+    InsideShip entries[7] = {0};
+    ClampInfo mounts[6] = {0};
+    const ShipType types[] = {
+        CataMothershipEnginesLower, CataMothershipEnginesUpper,
+        CataMothershipLowerSpine, CataMothershipDockingBay,
+        CataMothershipOreCanArmour, CataMothershipEngineering, CataEcclesiam
+    };
+    unsigned i;
+    host.objtype = OBJ_ShipType;
+    host.shiptype = CataMothership;
+    host.shipsInsideMe = &inside;
+    inside.insideList.head = &entries[0].node;
+    inside.insideList.tail = &entries[6].node;
+    for (i = 0; i < 7; ++i)
+    {
+        ships[i].objtype = OBJ_ShipType;
+        ships[i].shiptype = types[i];
+        entries[i].ship = &ships[i];
+        entries[i].node.structptr = &entries[i];
+        if (i == 6) continue;
+        entries[i].node.next = &entries[i + 1].node;
+        mounts[i].host = (SpaceObjRotImpTarg *)&host;
+        ships[i].clampInfo = &mounts[i];
+    }
+
+    spJettisonCataclysmLowerDeck(&host);
+    CHECK(jettisonedCount == 4);
+    CHECK(inside.insideList.head == &entries[1].node);
+    CHECK(entries[1].node.next == &entries[5].node);
+    CHECK(entries[5].node.next == &entries[6].node);
+    CHECK(inside.insideList.tail == &entries[6].node);
+    spJettisonCataclysmLowerDeck(&host);
+    CHECK(jettisonedCount == 4);
+}
 
 static void testCarriedModules(void)
 {
@@ -169,7 +232,47 @@ static void testMineQueries(void)
     universe.MissileList.head = NULL;
 }
 
+static void testCleeSanDockResume(void)
+{
+    AITeam team = {0};
+    Ship cleeSan = {0}, kuunLan = {0};
+    CommandToDo command = {0};
+    GrowSelection hosts;
+    cleeSan.shiptype = CataEcclesiam;
+    kuunLan.shiptype = CataMothership;
+    cleeSan.command = &command;
+    command.ordertype.order = COMMAND_MILITARY_PARADE;
+    growSelectInit(&team.shipList);
+    growSelectInit(&hosts);
+    growSelectAddShip(&team.shipList, &cleeSan);
+    growSelectAddShip(&hosts, &kuunLan);
+
+    cataScriptResumeCleeSanDock(&team, &hosts);
+    CHECK(!dockVisitor && !dockHost);
+    strcpy(team.kasStateName, "C00000000_043872F5");
+    cataScriptResumeCleeSanDock(&team, &hosts);
+    CHECK(dockVisitor == &cleeSan && dockHost == &kuunLan);
+
+    dockVisitor = dockHost = NULL;
+    command.ordertype.order = COMMAND_DOCK;
+    cleeSan.dockvars.dockship = &kuunLan;
+    cataScriptResumeCleeSanDock(&team, &hosts);
+    CHECK(!dockVisitor && (cleeSan.specialFlags & SPECIAL_STAY_TILL_EXPLICITLAUNCH));
+
+    command.ordertype.order = COMMAND_LAUNCH_SHIP;
+    cataScriptResumeCleeSanDock(&team, &hosts);
+    CHECK(!dockVisitor);
+    command.ordertype.order = COMMAND_MILITARY_PARADE;
+    cleeSan.flags = SOF_Hide;
+    cataScriptResumeCleeSanDock(&team, &hosts);
+    CHECK(!dockVisitor);
+
+    growSelectClose(&hosts);
+    growSelectClose(&team.shipList);
+}
+
 int main(void){
+    testCleeSanDockResume();
     AITeam team={0};AITeamMove move={0};
     Ship target={0},attacker={0},other={0};CommandToDo first={0},second={0};GrowSelection targets,result,actors,attack;
     growSelectInit(&targets);growSelectInit(&result);growSelectInit(&actors);growSelectInit(&attack);
@@ -213,6 +316,22 @@ int main(void){
     CHECK(cataScriptFindAttackers(&targets,&result)==1);CHECK(result.selection->ShipPtr[0]==&attacker);
     CHECK(cataScriptFindAttackers(&targets,&targets)==1);CHECK(targets.selection->ShipPtr[0]==&attacker);
     CHECK(cataScriptFindAttackers(NULL,&result)==0);CHECK(cataScriptFindAttackers(&targets,NULL)==0);
+    growSelectReset(&targets);growSelectAddShip(&targets,&target);
+    growSelectAddShip(&actors,&other);attacker.command=&first;
+    CHECK(cataScriptSelectEscorts(&result,&actors,&targets)==0);
+    first.ordertype.attributes=COMMAND_MASK_PROTECTING|COMMAND_MASK_PASSIVE_ATTACKING;
+    first.protect=(ProtectCommand*)attack.selection;
+    CHECK(cataScriptSelectEscorts(&targets,&actors,&targets)==1);
+    CHECK(targets.selection->ShipPtr[0]==&attacker);
+    growSelectReset(&targets);growSelectAddShip(&targets,&target);
+    CHECK(cataScriptSelectEscorts(&actors,&actors,&targets)==1);
+    CHECK(actors.selection->ShipPtr[0]==&attacker);
+    attacker.specialFlags2 = SPECIAL_2_CataRecentlyConverted;
+    CHECK(cataScriptSelectConverted(&result, &actors) == 1);
+    CHECK(result.selection->ShipPtr[0] == &attacker);
+    CHECK(!(attacker.specialFlags2 & SPECIAL_2_CataRecentlyConverted));
+    CHECK(cataScriptSelectConverted(&actors, &actors) == 0);
+    growSelectAddShip(&actors, &attacker);
     target.command=&first;other.command=&second;
     growSelectReset(&targets);growSelectAddShip(&targets,&target);growSelectAddShip(&targets,&other);
     first.ordertype.attributes=COMMAND_MASK_ATTACKING_AND_MOVING;
@@ -265,6 +384,7 @@ int main(void){
     CHECK(cataScriptReinforcementRace(HeavyInterceptor,"kHeavyInterceptor",R2)==R1);
     CHECK(cataScriptReinforcementRace(HeavyInterceptor,"tHeavyInterceptor",R1)==R2);
     testCarriedModules();
+    testJettisonedLowerDeck();
     testMineQueries();
     growSelectClose(&targets);growSelectClose(&result);growSelectClose(&actors);growSelectClose(&attack);
     printf("Cataclysm mission support: %d checks passed.\n",checks);return 0;

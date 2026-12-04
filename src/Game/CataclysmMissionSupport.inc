@@ -58,6 +58,36 @@ static bool32 cataScriptFirstShipDocked(GrowSelection *ships)
     Ship *ship;if(!ships || !ships->selection->numShips)return FALSE;
     ship=ships->selection->ShipPtr[0];return (ship->flags&(SOF_Hide|SOF_Hyperspace))==SOF_Hide;
 }
+
+/* Older builds auto-launched the Clee-San after docking. Resume the pending
+   retail handoff with its original dock-and-stay order. */
+static void cataScriptResumeCleeSanDock(AITeam *team, GrowSelection *hosts)
+{
+    Ship *ship, *host;
+    CommandToDo *command;
+    if (!team || strcmp(team->kasStateName, "C00000000_043872F5") != 0 ||
+        !team->shipList.selection || team->shipList.selection->numShips != 1 ||
+        !hosts || !hosts->selection || hosts->selection->numShips == 0)
+        return;
+
+    ship = team->shipList.selection->ShipPtr[0];
+    host = hosts->selection->ShipPtr[0];
+    if (ship->shiptype != CataEcclesiam || host->shiptype != CataMothership ||
+        ship->playerowner != host->playerowner ||
+        (ship->flags & (SOF_Dead | SOF_Hide | SOF_Hyperspace | SOF_Disabled)) ||
+        (host->flags & (SOF_Dead | SOF_Hide | SOF_Hyperspace | SOF_Disabled)))
+        return;
+
+    command = ship->command;
+    if (command && command->ordertype.order == COMMAND_DOCK && ship->dockvars.dockship == host)
+    {
+        ship->specialFlags |= SPECIAL_STAY_TILL_EXPLICITLAUNCH;
+        return;
+    }
+    if (!command || command->ordertype.order == COMMAND_MILITARY_PARADE)
+        kasfShipsDockStay(&team->shipList, hosts);
+}
+
 static sdword cataScriptOrderAttributes(GrowSelection *ships)
 {
     sdword i,attributes=0;
@@ -103,6 +133,56 @@ static void cataScriptSelectionCopy(GrowSelection *copy,GrowSelection *source)
     sdword i;growSelectInit(copy);
     if(source)for(i=0;i<source->selection->numShips;i++)growSelectAddShip(copy,source->selection->ShipPtr[i]);
 }
+/* 004950d0 follows the command's protect list, including guards that are
+   passively attacking while they escort their assigned ship. */
+static sdword cataScriptSelectEscorts(GrowSelection *result, GrowSelection *actors,
+                                       GrowSelection *targets)
+{
+    GrowSelection found;
+    sdword i;
+    if (!result)
+        return 0;
+
+    growSelectInit(&found);
+    if (actors && targets && targets->selection->numShips)
+        for (i = 0; i < actors->selection->numShips; ++i)
+        {
+            Ship *actor = actors->selection->ShipPtr[i];
+            CommandToDo *command = actor->command;
+            if (command && command->protect &&
+                AnyOfTheseShipsAreInSelection(targets->selection, (SelectCommand *)command->protect))
+                growSelectAddShip(&found, actor);
+        }
+
+    growSelectReset(result);
+    for (i = 0; i < found.selection->numShips; ++i)
+        growSelectAddShip(result, found.selection->ShipPtr[i]);
+    growSelectClose(&found);
+    return result->selection->numShips;
+}
+
+/* 00498ae0/00498b00 consumes the marker as each converted hull is selected.
+   The script uses this operation to populate the infected raid teams. */
+static sdword cataScriptSelectConverted(GrowSelection *result, GrowSelection *source)
+{
+    GrowSelection input;
+    sdword i;
+    if (!result)
+        return 0;
+    cataScriptSelectionCopy(&input, source);
+    growSelectReset(result);
+    for (i = 0; i < input.selection->numShips; ++i)
+    {
+        Ship *ship = input.selection->ShipPtr[i];
+        if (!bitTest(ship->specialFlags2, SPECIAL_2_CataRecentlyConverted))
+            continue;
+        bitClear(ship->specialFlags2, SPECIAL_2_CataRecentlyConverted);
+        growSelectAddShip(result, ship);
+    }
+    growSelectClose(&input);
+    return result->selection->numShips;
+}
+
 /* 004954d0 -> predicate 004954f0, arg1=0. This filters ownership and
    original script-control status, not salvage hull classes. Original hull
    9 is the Hive Frigate's Swarmer; never compare with host ShipType 9. */

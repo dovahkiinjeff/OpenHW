@@ -34,6 +34,10 @@ int cataMission03Ready(void);
 void cataMission03Init(void);
 void cataMission03Watch(void);
 const void **cataMission03FunctionTable(void);
+int cataMission04Ready(void);
+void cataMission04Init(void);
+void cataMission04Watch(void);
+const void **cataMission04FunctionTable(void);
 #endif
 #ifdef __cplusplus
 }

@@ -1,8 +1,10 @@
 #include "PreparedMaterialLayout.h"
+#include "ImportedMaterialMips.h"
 #include <DirectXTex.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); std::abort(); } } while (0)
 using hwmodern::PreparedMaterialCache;
@@ -27,6 +29,19 @@ static void roundTrip(unsigned int width, unsigned int height, bool partial)
             DirectX::TEX_FILTER_FANT | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, *prepared);
         if (FAILED(result)) std::fprintf(stderr, "mip fixture %ux%u: 0x%08lx\n", width, height, result);
         CHECK(SUCCEEDED(result));
+        for (unsigned int channel = 0; channel < 4; ++channel)
+        {
+            DirectX::ScratchImage separated;
+            CHECK(SUCCEEDED(DirectX::GenerateMipMaps(*base.GetImage(0, channel, 0),
+                DirectX::TEX_FILTER_FANT | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, separated)));
+            for (unsigned int mip = 0; mip < mips; ++mip)
+            {
+                const auto *expected = prepared->GetImage(mip, channel, 0);
+                const auto *actual = separated.GetImage(mip, 0, 0);
+                CHECK(actual->slicePitch == expected->slicePitch);
+                CHECK(!std::memcmp(actual->pixels, expected->pixels, expected->slicePitch));
+            }
+        }
     }
     CHECK(prepared->GetMetadata().mipLevels == mips);
     const PreparedMaterialLayout layout(width, height);
@@ -71,6 +86,49 @@ int main()
 {
     for (auto dimensions : {std::pair<unsigned, unsigned>{1, 1}, {1, 256}, {256, 1}, {73, 139}, {256, 256}, {1024, 512}, {1024, 513}})
         for (bool partial : {false, true}) roundTrip(dimensions.first, dimensions.second, partial);
+
+    {
+        using namespace hwmodern;
+        std::vector<unsigned char> lower(4096, 0x35);
+        std::vector<unsigned char> encoded(lower.size()), restored(lower.size());
+        COMPRESSOR_HANDLE compressor = nullptr;
+        SIZE_T size = 0;
+        CHECK(CreateCompressor(COMPRESS_ALGORITHM_XPRESS, nullptr, &compressor));
+        CHECK(Compress(compressor, lower.data(), lower.size(), encoded.data(), encoded.size(), &size));
+        CloseCompressor(compressor);
+        CHECK(size < lower.size());
+        ImportedMipEntry entry{};
+        entry.key.width = entry.key.height = 64;
+        CHECK(mipDigest(lower.data(), lower.size(), entry.key.base));
+        CHECK(mipDigest(encoded.data(), size, entry.payload));
+        entry.offset = sizeof(ImportedMipHeader);
+        entry.size = static_cast<unsigned int>(size);
+        entry.rawSize = static_cast<unsigned int>(lower.size());
+        const ImportedMipHeader header{importedMipMagic, entry.offset + entry.size, 1, 0};
+        const auto path = std::filesystem::temp_directory_path() /
+            (L"openhw-imported-mips-" + std::to_wstring(GetCurrentProcessId()) + L".bin");
+        auto writeFixture = [&] {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file.write(reinterpret_cast<const char *>(&header), sizeof(header));
+            file.write(reinterpret_cast<const char *>(encoded.data()), size);
+            file.write(reinterpret_cast<const char *>(&entry), sizeof(entry));
+            CHECK(static_cast<bool>(file));
+        };
+        writeFixture();
+        ImportedMaterialMips archive;
+        archive.open(path);
+        auto other = entry.key;
+        other.base[0] ^= 1;
+        CHECK(!archive.read(other, restored.data(), restored.size()));
+        CHECK(archive.read(entry.key, restored.data(), restored.size()) && restored == lower);
+        archive.close();
+        encoded[0] ^= 1;
+        writeFixture();
+        archive.open(path);
+        CHECK(!archive.read(entry.key, restored.data(), restored.size()));
+        archive.close();
+        std::filesystem::remove(path);
+    }
 
     auto bytes = std::make_shared<std::vector<unsigned char>>(4096, 0x71);
     PreparedMaterialCache bounded(8192, 4096);

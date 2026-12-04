@@ -10,7 +10,8 @@ static const struct CataResearchIdentity {TechnologyType slot;const char *name,*
     {CATA_MICRO_SHIP_TECH,"TECH_MICRO_SHIP","Microship construction","Enables construction of compatible microships."},
     {CATA_MISSILE_TECH,"TECH_MISSILE","Missile Launcher","Required for construction of Somtaaw Destroyers and Dreadnoughts."},
     {CATA_ARMOUR2_TECH,"TECH_ARMOUR2","Armour Level 2","Allows an armour upgrade on compatible ships."},
-    {CATA_ARMOUR3_TECH,"TECH_ARMOUR3","Armour Level 3","Allows a further armour upgrade on compatible ships."}
+    {CATA_ARMOUR3_TECH,"TECH_ARMOUR3","Armour Level 3","Allows a further armour upgrade on compatible ships."},
+    {CATA_INFECTION_ORGANISM_TECH,"TECH_RESEARCH_CLEESAN_ATTACK","Infection Organism","Analyze the loss of contact with the Clee-San and its escort wing."}
 };
 sdword cataCampaignTechSlot(const char *name)
 {

@@ -17,6 +17,7 @@
 #include "NativeTextureMips.h"
 #include "MaterialTextureResidency.h"
 #include "FrameWorker.h"
+#include "D3D12PipelineCache.h"
 
 #include <d3d12.h>
 #include <d3dcompiler.h>
@@ -44,6 +45,7 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 constexpr unsigned int kFrameSlots = 3;
+hwmodern::D3D12PipelineCache rasterPipelineCache;
 constexpr unsigned int kSrvCapacity = 65536;
 TextureDescriptorSlots gTextureDescriptorSlots(kSrvCapacity);
 constexpr DXGI_FORMAT kRasterTargetFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -271,7 +273,8 @@ struct RasterCommand
     float glowMotion[2] = {};
     bool shipHull = false;
     std::shared_ptr<ImmutableRasterGeometry> immutableGeometry;
-    float skyConstants[12] = {};
+    float skyConstants[16] = {};
+    GLuint skyNorthTexture = 0, skySouthTexture = 0;
     unsigned int backgroundProgram = 0, backgroundFlags = 0;
     unsigned int backgroundTextures[HW_BACKGROUND_TEXTURES] = {};
     size_t backgroundParameterIndex = 0;
@@ -299,6 +302,7 @@ struct CompressedMip
 
 struct TextureRecord
 {
+    bool skyUploadFailed = false;
     GLuint name = 0;
     unsigned int width = 0;
     unsigned int height = 0;
@@ -1821,12 +1825,14 @@ GlowGuideOutput LegacyGlowMotionPS(PSInput input)
 
 const char *missionSkyShader = R"(
 Texture2D<float4> MissionSky : register(t0);
+Texture2D<float4> MissionSkySouth : register(t1);
 SamplerState MissionSkySampler : register(s0);
 cbuffer MissionSkyConstants : register(b0)
 {
     float4 ViewToWorldRow0; // xyz inverse view rotation row; w inverse projection X scale
     float4 ViewToWorldRow1; // xyz inverse view rotation row; w inverse projection Y scale
     float4 ViewToWorldRow2; // xyz inverse view rotation row; w fade
+    float4 SkyLayout;      // x selects separate square hemispheres
 };
 
 struct MissionSkyVertexOutput
@@ -1854,28 +1860,23 @@ float2 DualParaboloidUv(float3 direction, bool frontHemisphere)
         : (1.0 - direction.z);
     float2 plane = direction.xy / max(denominator, 1.0e-5);
     float2 localUv = plane / projectionExtent * 0.5 + 0.5;
-    return float2((localUv.x + (frontHemisphere ? 0.0 : 1.0)) * 0.5,
-                  localUv.y);
+    if (SkyLayout.x > 0.5)
+        return localUv;
+    return float2((localUv.x + (frontHemisphere ? 0.0 : 1.0)) * 0.5, localUv.y);
 }
 
 float3 SampleDualParaboloid(float3 direction)
 {
-    /* Each 2048x2048 half includes a 6.25% analytic continuation beyond the
-       equator circle. That gives hardware bilinear filtering and BC6H blocks
-       real neighboring spherical texels at the hemisphere boundary rather
-       than clamp-color garbage. A narrow equator blend averages the two
-       mathematically equivalent projections and hides independent block
-       endpoint quantization. */
-    /* The encoded 1.0625 projection extent contains valid analytic samples
-       slightly across each hemisphere's equator (through abs(z) ~= 0.0605).
-       Use nearly that complete overlap instead of switching across the narrow
-       old band. This is a runtime-only seam repair: it never modifies or
-       low-pass filters the authored galaxy. */
+    /* Both layouts carry the same 6.25% continuation across the equator.
+       Blend within that overlap to hide independent BC6H endpoint error. */
     const float blendBand = 0.055;
     float3 front = max(MissionSky.SampleLevel(
         MissionSkySampler, DualParaboloidUv(direction, true), 0.0).rgb, 0.0);
-    float3 back = max(MissionSky.SampleLevel(
-        MissionSkySampler, DualParaboloidUv(direction, false), 0.0).rgb, 0.0);
+    float2 southUv = DualParaboloidUv(direction, false);
+    float3 back = SkyLayout.x > 0.5
+        ? MissionSkySouth.SampleLevel(MissionSkySampler, southUv, 0.0).rgb
+        : MissionSky.SampleLevel(MissionSkySampler, southUv, 0.0).rgb;
+    back = max(back, 0.0);
     if (direction.z >= blendBand)
         return front;
     if (direction.z <= -blendBand)
@@ -2379,7 +2380,7 @@ ID3D12PipelineState *pipelineFor(ID3D12Device *device, const RasterCommand &comm
             desc.VS = vs.get(model);
             desc.PS = needsPixelShader ? ps.get(model) : D3D12_SHADER_BYTECODE{};
         }
-        return device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(pso.ReleaseAndGetAddressOf()));
+        return rasterPipelineCache.create(device, desc, key.bits, pso.ReleaseAndGetAddressOf());
     });
     if (FAILED(result))
         return nullptr;
@@ -2453,7 +2454,7 @@ ID3D12PipelineState *missionSkyPipelineFor(ID3D12Device *device)
             desc.VS = hwmodern::shaders::MissionSkyVS.get(model);
             desc.PS = hwmodern::shaders::MissionSkyPS.get(model);
         }
-        return device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(r.missionSkyPipeline.ReleaseAndGetAddressOf()));
+        return rasterPipelineCache.create(device, desc, UINT64_MAX, r.missionSkyPipeline.ReleaseAndGetAddressOf());
     });
     if (FAILED(result))
         return nullptr;
@@ -2722,6 +2723,7 @@ bool initialize(ID3D12Device *device, unsigned int width, unsigned int height)
 
 void shutdown()
 {
+    rasterPipelineCache.close();
     clearMissionEmission();
     if(r.missionShadowSlot)gTextureDescriptorSlots.retire(r.missionShadowSlot);
     for (auto &mesh : gImmutableMeshes)
@@ -3096,9 +3098,31 @@ bool renderFrameSnapshots(ID3D12Device *device,
             auto foundTexture = gTextures.find(command.state.texture);
             if (pso && foundTexture != gTextures.end())
             {
-                TextureRecord &tex = foundTexture->second;
-                if (ensureTextureGpu(device, list, tex))
+                TextureRecord &packed = foundTexture->second;
+                if (ensureTextureGpu(device, list, packed))
                 {
+                    TextureRecord *north = &packed;
+                    TextureRecord *south = &packed;
+                    bool split = false;
+                    auto trySkyUpload = [&](GLuint name) -> TextureRecord * {
+                        auto it = gTextures.find(name);
+                        if (it == gTextures.end() || it->second.skyUploadFailed) return nullptr;
+                        if (ensureTextureGpu(device, list, it->second)) return &it->second;
+                        it->second.skyUploadFailed = true;
+                        HW_DIAG_FPRINTF(stderr, "[NativeRaster] High-resolution sky upload failed; using the packed sky.\n");
+                        return nullptr;
+                    };
+                    if (command.skyNorthTexture && command.skySouthTexture)
+                    {
+                        auto *highNorth = trySkyUpload(command.skyNorthTexture);
+                        auto *highSouth = highNorth ? trySkyUpload(command.skySouthTexture) : nullptr;
+                        if (highNorth && highSouth)
+                        {
+                            north = highNorth;
+                            south = highSouth;
+                            split = true;
+                        }
+                    }
                     list->SetPipelineState(pso);
                     D3D12_VIEWPORT viewport = {};
                     viewport.TopLeftX = static_cast<float>(command.state.viewport[0]);
@@ -3118,12 +3142,18 @@ bool renderFrameSnapshots(ID3D12Device *device,
                     }
                     list->RSSetScissorRects(1, &scissor);
                     D3D12_GPU_DESCRIPTOR_HANDLE srv = r.srvHeap->GetGPUDescriptorHandleForHeapStart();
-                    srv.ptr += static_cast<UINT64>(tex.descriptorSlot) * r.srvStride;
+                    const auto descriptorBase = srv;
+                    srv.ptr += static_cast<UINT64>(north->descriptorSlot) * r.srvStride;
+                    auto southSrv = descriptorBase;
+                    southSrv.ptr += static_cast<UINT64>(south->descriptorSlot) * r.srvStride;
                     D3D12_GPU_DESCRIPTOR_HANDLE sampler = r.samplerHeap->GetGPUDescriptorHandleForHeapStart();
-                    sampler.ptr += static_cast<UINT64>(samplerIndex(tex)) * r.samplerStride;
+                    sampler.ptr += static_cast<UINT64>(samplerIndex(*north)) * r.samplerStride;
                     list->SetGraphicsRootDescriptorTable(0, srv);
                     list->SetGraphicsRootDescriptorTable(1, sampler);
+                    list->SetGraphicsRootDescriptorTable(4, southSrv);
                     list->SetGraphicsRoot32BitConstants(2, 12, command.skyConstants, 0);
+                    const float layout[4] = {split ? 1.0f : 0.0f, 0, 0, 0};
+                    list->SetGraphicsRoot32BitConstants(2, 4, layout, 12);
                     list->IASetVertexBuffers(0, 0, nullptr);
                     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                     list->DrawInstanced(3, 1, 0, 0);
@@ -3809,7 +3839,8 @@ extern "C" int hwglRecordBackgroundMesh(unsigned int program, const unsigned int
     return 1;
 }
 
-extern "C" int hwglRecordMissionSky(GLuint textureName, GLfloat fade)
+extern "C" int hwglRecordMissionSkyPair(GLuint textureName, GLuint skyNorth,
+                                        GLuint skySouth, GLfloat fade)
 {
     if (!gFrameRecording || textureName == 0) return 0;
     auto found = gTextures.find(textureName);
@@ -3818,6 +3849,20 @@ extern "C" int hwglRecordMissionSky(GLuint textureName, GLfloat fade)
     if (!tex.compressed || tex.gpuFormat != DXGI_FORMAT_BC6H_UF16 ||
         tex.height == 0 || tex.width != tex.height * 2u)
         return 0;
+    if (skyNorth || skySouth)
+    {
+        const auto north = gTextures.find(skyNorth);
+        const auto south = gTextures.find(skySouth);
+        if (!skyNorth || !skySouth || north == gTextures.end() || south == gTextures.end())
+            return 0;
+        const auto isHemisphere = [](const TextureRecord &texture) {
+            return texture.compressed && texture.gpuFormat == DXGI_FORMAT_BC6H_UF16 &&
+                   texture.height != 0 && texture.width == texture.height;
+        };
+        if (!isHemisphere(north->second) || !isHemisphere(south->second) ||
+            north->second.width != south->second.width)
+            return 0;
+    }
     if (std::fabs(g.projection.m[0]) <= 1.0e-7f ||
         std::fabs(g.projection.m[5]) <= 1.0e-7f)
         return 0;
@@ -3827,6 +3872,8 @@ extern "C" int hwglRecordMissionSky(GLuint textureName, GLfloat fade)
     command.state = g.draw;
     command.state.texture2D = true;
     command.state.texture = textureName;
+    command.skyNorthTexture = skyNorth;
+    command.skySouthTexture = skySouth;
     command.state.blend = false;
     command.state.depthTest = false;
     command.state.depthWrite = false;
@@ -3850,6 +3897,11 @@ extern "C" int hwglRecordMissionSky(GLuint textureName, GLfloat fade)
     command.skyConstants[11] = std::max(0.0f, std::min(fade, 1.0f));
     gCommands.push_back(std::move(command));
     return 1;
+}
+
+extern "C" int hwglRecordMissionSky(GLuint textureName, GLfloat fade)
+{
+    return hwglRecordMissionSkyPair(textureName, 0, 0, fade);
 }
 
 

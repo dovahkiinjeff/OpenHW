@@ -145,6 +145,9 @@ def commit(root, staging, progress=print):
 def install(root, staging, collection=None, progress=print):
     from openhw_updater import stop_if_game_running,wait_for_install_launcher,inside,update_lock
     from release_setup import verify_payload
+    from release_sky_lighting import MISSION_LIGHTING_IDS, ensure, missing_pairs
+    from release_ship_art import BEAM_PATH, SHIP_ART_ROOT, install_ship_art, prepare_beam
+    progress('Verifying installer files...')
     staging=Path(staging).resolve();manifest=verify_payload(staging);version=manifest['version']
     root=destination(root,version)
     if root==staging or not staging.is_relative_to(root/'Development/Temp'):raise ValueError('Full setup must use its private staging folder inside the selected game folder')
@@ -152,10 +155,14 @@ def install(root, staging, collection=None, progress=print):
     wait_for_install_launcher(root,progress)
     reuse=compatible(root)
     collection=Path(collection) if collection else find_collection(root)
-    if not reuse:
-        if not collection:raise ValueError('Select your owned Homeworld Remastered Collection to rebuild this older installation')
+    installed_missions = root/'Data/Missions' if reuse else None
+    staged_ship_art = staging/'Development'/SHIP_ART_ROOT
+    needs_collection = (not reuse or missing_pairs(installed_missions)
+                        or (staged_ship_art.is_dir() and not (root/BEAM_PATH).is_file()))
+    if needs_collection:
+        if not collection:raise ValueError('Select your owned Homeworld Remastered Collection to prepare the game and mission lighting')
         from portable_setup import collection_paths
-        collection_paths(collection)
+        remastered, _ = collection_paths(collection)
         if root.is_relative_to(collection.resolve()) or collection.resolve().is_relative_to(root):raise ValueError('OpenHW must be separate from the owned Collection')
     with update_lock(root):
         recover(root)
@@ -177,15 +184,25 @@ def install(root, staging, collection=None, progress=print):
             import_compact(collection,staging/'Development')
             receipt=convert(staging,staging/'Development/SetupTools',manifest['sky_size'])
             shutil.copy2(staging/'Development/SetupSources/source-receipt.json',staging/'Development/build-source-receipt.json')
+        progress('Preparing and verifying mission lighting skies...')
+        ensure(staging,selected=collection,existing=installed_missions)
         from release_mission_authoring import publish_mission_defaults,verify_published_missions
         publish_mission_defaults(staging/'Development/Content/missions',staging)
         verify_published_missions(staging/'Development/Content/missions',staging)
         # Newly supplied UI art must also reach older existing installations.
         ui=staging/'Development/Content/ui'
         if ui.exists():shutil.copytree(ui,staging/'Data/UI',dirs_exist_ok=True)
-        from release_content_policy import install_cataclysm_native
+        from release_content_policy import install_cataclysm_native, install_cataclysm_sky
         install_cataclysm_native(staging)
-        receipt.update(schema=1,status='ready',version=version,archive='OpenHW-HW1.obig')
+        install_cataclysm_sky(staging)
+        install_ship_art(staging)
+        if staged_ship_art.is_dir():
+            if needs_collection:
+                prepare_beam(staging,remastered)
+            else:
+                shutil.copy2(root/BEAM_PATH,staging/BEAM_PATH)
+        receipt.update(schema=1,status='ready',version=version,archive='OpenHW-HW1.obig',
+                       missionLightingSkies=len(MISSION_LIGHTING_IDS))
         atomic_json(staging/'setup-complete.json',receipt)
         count=commit(root,staging,progress)
         result=dict(version=version,archive_reused=reuse,archive_copied=False,files=count,completed=datetime.datetime.now(datetime.timezone.utc).isoformat())
@@ -196,18 +213,26 @@ def install(root, staging, collection=None, progress=print):
 
 def run(root,staging,collection=None,headless=False):
     from release_setup import payload_version
+    from release_sky_lighting import missing_pairs
+    from release_ship_art import BEAM_PATH, SHIP_ART_ROOT
     version=payload_version(staging)
     root=Path(root);root.mkdir(parents=True,exist_ok=True)
     logs=root/'Development/Logs';logs.mkdir(parents=True,exist_ok=True)
     with (logs/('full-install-'+version+'.log')).open('a',encoding='utf-8',buffering=1) as log,contextlib.redirect_stdout(log),contextlib.redirect_stderr(log):
         if headless:
-            install(root,staging,collection)
+            import traceback
+            try:
+                install(root,staging,collection,lambda text:print(text,flush=True))
+            except Exception:
+                traceback.print_exc(file=log)
+                raise
             return
         import tkinter as tk
         from tkinter import ttk,filedialog,messagebox
         import queue,threading,traceback
         window=tk.Tk();window.withdraw()
-        if not compatible(root) and not collection:
+        if not collection and (not compatible(root) or missing_pairs(root/'Data/Missions')
+                               or ((staging/'Development'/SHIP_ART_ROOT).is_dir() and not (root/BEAM_PATH).is_file())):
             collection=find_collection(root) or filedialog.askdirectory(parent=window,title='Select your owned Homeworld Remastered Collection')
             if not collection:window.destroy();raise ValueError('Installation cancelled; the existing game was preserved')
         window.deiconify();window.title('OpenHW '+version+' full installation');window.geometry('740x285')

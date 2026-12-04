@@ -224,6 +224,7 @@ extern Camera defaultCamera;
 extern MissileStaticInfo missileStaticInfos[NUM_RACES];
 extern MissileStaticInfo mineStaticInfos[2];
 MissileStaticInfo *universeCataclysmMineStatic(void);
+MissileStaticInfo *universeCataclysmBeastMissileStatic(void);
 
 extern struct SphereStaticInfo *sphereStaticInfo;
 
@@ -310,6 +311,7 @@ void unitCapDisable(void);
 void universeRealTimeTweak(SelectCommand *selection);
 void universeDefaultTeamColors(void);
 extern void universeFlagRaceNeeded(ShipRace shiprace, bool8 bNeeded);
+bool32 universeLoadTestSphereStatic(void);
 void universeFlagEverythingNeeded(void);
 void universeSaveEverythingNeeded(void);
 void universeLoadEverythingNeeded(void);

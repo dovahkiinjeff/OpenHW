@@ -673,7 +673,7 @@ static udword mmbReadU32(const ubyte *bytes)
            ((udword)bytes[2] << 16) | ((udword)bytes[3] << 24);
 }
 
-static bool32 mmbValidateDds(const ubyte *data, size_t size,
+static bool32 mmbValidateSkyDds(const ubyte *data, size_t size, sdword horizontalFaces,
                              sdword *width, sdword *height,
                              sdword *mipCount, udword *format)
 {
@@ -687,10 +687,7 @@ static bool32 mmbValidateDds(const ubyte *data, size_t size,
         return FALSE;
     }
     dxgiFormat = mmbReadU32(data + 128);
-    /* RTX-0067's modern path is intentionally one format and one mapping:
-       a 2:1 BC6H_UF16 texture containing two packed paraboloid hemispheres.
-       Old BC7/equirectangular or 0065 square-octahedral assets must fall back
-       instead of being sampled through the wrong projection. */
+    /* Each paraboloid is square. A packed sky contains two side by side. */
     if (dxgiFormat != MMB_DXGI_FORMAT_BC6H_UF16)
     {
         return FALSE;
@@ -699,12 +696,20 @@ static bool32 mmbValidateDds(const ubyte *data, size_t size,
     *width = (sdword)mmbReadU32(data + 16);
     *mipCount = (sdword)mmbReadU32(data + 28);
     *format = dxgiFormat;
-    if (*width <= 0 || *height <= 0 || *width != *height * 2 ||
+    if (*width <= 0 || *width > 16384 || *height <= 0 || *height > 16384 ||
+        *width != *height * horizontalFaces ||
         *mipCount <= 0 || *mipCount > 16)
     {
         return FALSE;
     }
     return TRUE;
+}
+
+static bool32 mmbValidateDds(const ubyte *data, size_t size,
+                             sdword *width, sdword *height,
+                             sdword *mipCount, udword *format)
+{
+    return mmbValidateSkyDds(data, size, 2, width, height, mipCount, format);
 }
 
 static bool32 mmbUploadBptcDds(const ubyte *data, size_t size,
@@ -744,7 +749,7 @@ static bool32 mmbUploadBptcDds(const ubyte *data, size_t size,
     return offset == size;
 }
 
-bool32 modernMissionBackdropLoadSkyTexture(const char *path, udword *texture)
+static bool32 mmbLoadSkyTexture(const char *path, udword *texture, sdword horizontalFaces)
 {
     size_t size = 0;
     void *bytes = mmbLoadAsset(path, &size);
@@ -754,7 +759,8 @@ bool32 modernMissionBackdropLoadSkyTexture(const char *path, udword *texture)
     GLint limit = 0;
     *texture = 0;
     if (bytes == NULL) return FALSE;
-    if (!mmbValidateDds((const ubyte *)bytes, size, &width, &height, &mips, &format))
+    if (!mmbValidateSkyDds((const ubyte *)bytes, size, horizontalFaces,
+                           &width, &height, &mips, &format))
     {
         SDL_free(bytes);
         return FALSE;
@@ -781,6 +787,16 @@ bool32 modernMissionBackdropLoadSkyTexture(const char *path, udword *texture)
     trClearCurrent();
     *texture = (udword)name;
     return name != 0;
+}
+
+bool32 modernMissionBackdropLoadSkyTexture(const char *path, udword *texture)
+{
+    return mmbLoadSkyTexture(path, texture, 2);
+}
+
+bool32 modernMissionBackdropLoadSkyHemisphere(const char *path, udword *texture)
+{
+    return mmbLoadSkyTexture(path, texture, 1);
 }
 
 static real32 mmbGodRayLuminance(const ubyte *rgba)

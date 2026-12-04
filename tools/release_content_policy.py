@@ -1,9 +1,7 @@
 """Explicit release content inventory. A file extension is not provenance.
 
-Retail game files are imported at setup. Two user-approved exceptions are
-supplied concept-art UI plates and restored/upscaled Classic textures. Each
-exception needs an inventory row with an output checksum and a source identity.
-This is a packaging control, not a claim of public-domain status or a license.
+Setup imports the player's retail game files. The inventory records the
+approved authoring and artwork distributed with OpenHW and pins their checksums.
 """
 import hashlib
 import io
@@ -36,6 +34,16 @@ CATACLYSM_NATIVE_SHIPS = frozenset({
 })
 CATACLYSM_NATIVE_ROOT = 'Content/cataclysm-native'
 CATACLYSM_ASSET_AUTHOR = 'Herocrafter1987'
+CATACLYSM_SKY_ROOT = 'Content/cataclysm-sky'
+# Ecclesiam's photographic composite, processed star catalogue and credits.
+# Pin this exact set so capturing a developer install cannot pick up unrelated DDS or BIN files.
+CATACLYSM_SKY_FILES = {
+    'CataclysmMission03_sky.dds': '30ab8abf17b93a3e98a7c996142697dc23e1fe91fb767dd2536ed08b4f741442',
+    'CataclysmMission03_sky_north.dds': 'b337f257d7e5342f7fa48cf520930fcdcf7969920a9d0100d1b78df42a50ee68',
+    'CataclysmMission03_sky_south.dds': '554330f7e66becefc35c6eb243f223861a6ea381cceacdbc0e992f3a1fbcdc17',
+    'CataclysmMission03_stars.bin': '5a2a569f7ae090dee8eac8d8ace448124f9391af7dd7466f949d35f5c303d39e',
+    'CataclysmMission03-sky-CREDITS.txt': '506ac8289f71b37e56b2f2b962d94fa02322e00dd0fedf58d9a7ab5ec95ef8f3',
+}
 GAME_FORMATS = {'.big', '.obig', '.hwt', '.hod', '.mad', '.geo', '.peo',
                 '.mex', '.lod', '.shp', '.script', '.mif', '.ebg',
                 '.vce', '.wxd', '.bik', '.wav', '.ogg', '.mp3', '.wem',
@@ -91,6 +99,33 @@ def install_cataclysm_native(root):
     if native.is_dir():
         shutil.copytree(native, root/'r1', dirs_exist_ok=True)
 
+def verify_cataclysm_sky(name, row):
+    filename = PurePosixPath(name).name
+    expected = CATACLYSM_SKY_FILES.get(filename)
+    if expected is None or name != CATACLYSM_SKY_ROOT+'/'+filename or row['sha256'] != expected:
+        raise ValueError('Unapproved Cataclysm sky content: '+name)
+
+def require_cataclysm_sky(inventory):
+    expected = {CATACLYSM_SKY_ROOT+'/'+name for name in CATACLYSM_SKY_FILES}
+    supplied = {r['path'] for r in inventory['files'] if r['category']=='cataclysm-mission-sky'}
+    if supplied != expected:
+        raise ValueError('Incorrect Cataclysm mission sky files: '+', '.join(sorted(expected ^ supplied)))
+
+def install_cataclysm_sky(root):
+    root = Path(root)
+    source = root/'Development'/CATACLYSM_SKY_ROOT
+    if not source.is_dir():
+        return
+    destination = root/'Data/Missions'
+    destination.mkdir(parents=True,exist_ok=True)
+    for name, expected in CATACLYSM_SKY_FILES.items():
+        target = destination/name
+        pending = target.with_suffix(target.suffix+'.pending')
+        shutil.copyfile(source/name,pending)
+        if digest(pending) != expected:
+            raise ValueError('Cataclysm mission sky copy differs: '+name)
+        pending.replace(target)
+
 
 def verify_profile(root):
     root = Path(root).resolve()
@@ -128,6 +163,11 @@ def verify_profile(root):
                 raise ValueError('Unapproved concept-art path: ' + name)
         elif category == 'supplied-cataclysm-native':
             verify_cataclysm_native(name, row, inventory_by_path)
+        elif category == 'cataclysm-mission-sky':
+            verify_cataclysm_sky(name,row)
+        elif category == 'openhw-ship-art':
+            from release_ship_art import verify_ship_art
+            verify_ship_art(name,row)
         elif category == 'upscaled-classic-texture':
             cursor=suffix=='.png' and name.startswith('Content/cursors/')
             if (suffix != '.dds' and not cursor) or not row.get('classic_entry', '').endswith('.lif'):
@@ -161,6 +201,8 @@ def verify_profile(root):
               for p in (root/category).rglob('*') if p.is_file()}
     if actual != set(approved):
         raise ValueError('Uninventoried release content: '+str(sorted(actual ^ set(approved))[:12]))
+    if any(row['category']=='cataclysm-mission-sky' for row in inventory['files']):
+        require_cataclysm_sky(inventory)
     return inventory
 
 
@@ -200,7 +242,9 @@ def audit_archive(archive):
                         from release_compact import hw1_subsystem
                         if not hw1_subsystem(name.split('/')[3]):raise ValueError('Non-HW1 subsystem in installer: '+name)
                     row = approved.get(name)
-                    if row is None or hashlib.sha256(z.read(info)).hexdigest() != row['sha256']:
+                    with z.open(info) as stream:
+                        actual = hashlib.file_digest(stream,'sha256').hexdigest()
+                    if row is None or actual != row['sha256']:
                         raise ValueError('Content missing approval/hash: '+name)
                     category=row.get('category')
                     relative=name.removeprefix('Development/')
@@ -212,6 +256,11 @@ def audit_archive(archive):
                             raise ValueError('Unapproved supplied art: '+name)
                     elif category=='supplied-cataclysm-native':
                         verify_cataclysm_native(relative, row, inventory_by_path)
+                    elif category=='cataclysm-mission-sky':
+                        verify_cataclysm_sky(relative,row)
+                    elif category=='openhw-ship-art':
+                        from release_ship_art import verify_ship_art
+                        verify_ship_art(relative,row)
                     elif category=='upscaled-classic-texture':
                         cursor=suffix=='.png' and name.startswith('Development/Content/cursors/')
                         if (suffix!='.dds' and not cursor) or not row.get('classic_sha256') or not row.get('upscaled_base'):
@@ -226,9 +275,12 @@ def audit_archive(archive):
         check_zip(outer)
         if checked != len(approved):
             raise ValueError('Content inventory and archive disagree')
+        if any(row['category']=='cataclysm-mission-sky' for row in inventory['files']):
+            require_cataclysm_sky(inventory)
         return {'status': 'passed', 'inventoriedContentFiles': checked,
                 'nestedRuntimeChecked': True,
                 'exceptions': ['user-approved supplied concept art',
                                'supplied Cataclysm Remastered native packages',
+                               'attributed Cataclysm Mission 3 sky',
                                'user-approved upscaled Classic textures',
                                'owner-created asteroid models and textures']}

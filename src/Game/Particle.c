@@ -22,6 +22,7 @@
 #include "Debug.h"
 #include "Memory.h"
 #include "Particle.h"
+#include "BeamCurve.h"
 #include "render.h"
 #include "Mesh.h"
 #include "FastMath.h"
@@ -159,6 +160,8 @@ typedef struct
     bool32    additiveBlends;
     bool32    pseudoBillboard;
     bool32    trueBillboard;
+    real32    beamCurveBend;
+    real32    beamCurveAngle;
 } particleAttribs;
 
 particleAttribs defaultParticleAttribs =
@@ -252,7 +255,9 @@ particleAttribs defaultParticleAttribs =
     FALSE,              //noDepthWrite
     TRUE,               //additiveBlends
     FALSE,              //pseudoBillboard
-    FALSE               //trueBillboard
+    FALSE,              //trueBillboard
+    0.0f,               //beamCurveBend
+    0.0f                //beamCurveAngle
 };
 
 static particleAttribs pat;
@@ -321,6 +326,12 @@ void partShutdown(void)
 void partSetDefaults(void)
 {
     memcpy(&pat, &defaultParticleAttribs, sizeof(particleAttribs));
+}
+
+void partSetBeamCurve(real32 bend, sdword waves)
+{
+    pat.beamCurveBend = isfinite(bend) ? max(-0.45f, min(0.45f, bend)) : 0.0f;
+    pat.beamCurveAngle = TWOPI * max(1, min(3, waves));
 }
 
 #define RealClamp(r) \
@@ -1272,11 +1283,11 @@ void partMeshOrient(particle* p, bool32 bRescaleNormal, meshSystem* meshPart)
     //scale the mesh, if applicable
     scale = p->scale / partNLips;
     length = scale;
-    if (p->length != 5.0f)
+    if (p->length != 5.0f || p->beamCurveBend != 0.0f)
     {
         length = p->length / partNLips;
     }
-    if (p->scale != 1.0f)
+    if (p->scale != 1.0f || p->beamCurveBend != 0.0f)
     {
         glScalef(scale, scale, length);
         if (bRescaleNormal && (scale == length))
@@ -1420,11 +1431,10 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
                 }
             }
 
-            //logic to determine what texture to use on this mesh, if any
+            /* Animated mesh particles use the texture set by the animation
+               update. Only a static texture overrides the system binding. */
             if (p->tstruct == NULL && p->tex != TR_Invalid)
-            {
                 currentTex = p->tex;
-            }
 
 #if MESH_VERBOSE_LEVEL
             if (mesh->nPolygonObjects > 1)
@@ -1461,19 +1471,31 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
                 }
             }
 
+            const bool32 curved = p->beamCurveBend != 0.0f && p->scale > 0.0f &&
+                                  p->length > 0.0f && !bitTest(p->flags, PART_XYZSCALE);
+            const BeamCurve curve = {p->beamCurveBend, p->beamCurveAngle,
+                                     curved ? p->length / p->scale : 1.0f};
             if (p->mstruct == NULL)
             {                                               //if no morph animation
                 if (currentTex != TR_Invalid)
                 {                                           //if there is a texture
-                    partMeshMaterialPrepare(p, currentTex, &mesh->localMaterial[0], bitTest(flags, PART_ALPHA));
+                    partMeshMaterialPrepare(p, currentTex, mesh->localMaterial, bitTest(flags, PART_ALPHA));
                     rndGLStateLog("meshSystem");
-                    meshObjectRenderTex(&mesh->object[0], mesh->localMaterial);
+                    if (curved)
+                        meshMorphedObjectRenderTex(&mesh->object[0], &mesh->object[0],
+                            mesh->object[0].pPolygonList, mesh->localMaterial, 0.0f, p->colorScheme, &curve);
+                    else
+                        meshObjectRenderTex(&mesh->object[0], mesh->localMaterial);
                 }
                 else
                 {                                           //no texture, render solid surfaces
                     rndTextureEnable(FALSE);
                     rndGLStateLog("meshSystem");
-                    meshObjectRender(&mesh->object[0], mesh->localMaterial, p->colorScheme);
+                    if (curved)
+                        meshMorphedObjectRender(&mesh->object[0], &mesh->object[0],
+                            mesh->object[0].pPolygonList, mesh->localMaterial, 0.0f, p->colorScheme, &curve);
+                    else
+                        meshObjectRender(&mesh->object[0], mesh->localMaterial, p->colorScheme);
                 }
             }
             else
@@ -1496,12 +1518,14 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
                 materialList = ((meshAnim*)p->mstruct)->mesh->localMaterial;
                 if (currentTex != TR_Invalid)
                 {                                           //if there is a texture
-                    partMeshMaterialPrepare(p, currentTex, &materialList[0], bitTest(flags, PART_ALPHA));
-                    meshMorphedObjectRenderTex(&mesh->object[0], &mesh2->object[0], polyList, materialList, frac, p->colorScheme);
+                    partMeshMaterialPrepare(p, currentTex, materialList, bitTest(flags, PART_ALPHA));
+                    meshMorphedObjectRenderTex(&mesh->object[0], &mesh2->object[0], polyList, materialList,
+                                               frac, p->colorScheme, curved ? &curve : NULL);
                 }
                 else
                 {                                           //morphed mesh, mo texture
-                    meshMorphedObjectRender(&mesh->object[0], &mesh2->object[0], polyList, materialList, frac, p->colorScheme);
+                    meshMorphedObjectRender(&mesh->object[0], &mesh2->object[0], polyList, materialList,
+                                            frac, p->colorScheme, curved ? &curve : NULL);
                 }
                 glDisable(GL_NORMALIZE);
             }
@@ -1515,7 +1539,7 @@ udword partRenderMeshSystem(udword n, particle *p, udword flags, trhandle tex, m
                 undoBillboardMatrix();
             }
 
-            if (p->scale != 1.0f)
+            if (p->scale != 1.0f || curved)
             {
                 glDisable(GL_RESCALE_NORMAL);
             }
@@ -2675,6 +2699,8 @@ void partFillGenericParticles(udword n, psysPtr psys,
 
         //mesh specifics
         p->mesh = pat.mesh;
+        p->beamCurveBend = partTypeof(psys) == PART_MESH ? pat.beamCurveBend : 0.0f;
+        p->beamCurveAngle = pat.beamCurveAngle;
         p->tumble[0] = partRealDist(pat.tumble[0], pat.tumbleDist[0]);
         p->tumble[1] = partRealDist(pat.tumble[1], pat.tumbleDist[1]);
         p->tumble[2] = partRealDist(pat.tumble[2], pat.tumbleDist[2]);

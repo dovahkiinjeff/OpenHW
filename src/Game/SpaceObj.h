@@ -1298,6 +1298,11 @@ typedef struct ShipID
 #define SPECIAL_2_CataUpgrading                     BIT11 // in-place upgrade with a saved completion time
 #define SPECIAL_2_CataIgnoreMines                   BIT12 // original Cataclysm secondary flags +0x18, bit 5
 #define SPECIAL_2_CataArrivalParade                 BIT13 // saved until automatic mission-start launch finishes
+#define SPECIAL_2_CataUnlimitedInfection            BIT14 // original script override for Beast gun recharge
+#define SPECIAL_2_CataRecentlyConverted             BIT15 // consumed by the original infected-team selector
+#define SPECIAL_2_CataBeastAutoFireDisabled          BIT16 // disable automatic infection orders
+#define SPECIAL_2_CataInfectionActive               BIT18 // saved Beast hit, conversion, or cascade state
+#define SPECIAL_2_CataControlWithheld               BIT17 // retail KAS control restriction, independent of script ownership
 				
 
 struct Resource;
@@ -1524,7 +1529,7 @@ typedef struct
     real32 damage;
     sdword haveCheckedForLoss;
     MissileID missileID;
-    uword cataMapMineTag;           // reused saved padding; identifies an authored Cataclysm mine
+    uword cataMapMineTag;           // saved tag for Cataclysm ordnance with separate statics
     udword mineAIState;                         //ai state of missile MINES
     vector formation_position;                  //vector that records the position the mine WANTS to be in while in formation
     sdword FORCE_DROPPED;                       //flag..true if force_dropped...used for variable selection

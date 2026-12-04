@@ -24,12 +24,16 @@ typedef struct
 StandardFrigateStatics StandardFrigateStaticRace1;
 StandardFrigateStatics StandardFrigateStaticRace2;
 static StandardFrigateStatics CataclysmRammingFrigateStatic;
+static StandardFrigateStatics CataclysmBeastRammingFrigateStatic;
 
 void StandardFrigateStaticInit(char *directory,char *filename,struct ShipStaticInfo *statinfo)
 {
     udword i;
     StandardFrigateStatics *frigstat = (statinfo->shiprace == R1) ? &StandardFrigateStaticRace1 : &StandardFrigateStaticRace2;
-    if(statinfo->shiptype==CataRammingFrigate)frigstat=&CataclysmRammingFrigateStatic;
+    if (statinfo->shiptype == CataRammingFrigate)
+        frigstat = &CataclysmRammingFrigateStatic;
+    else if (statinfo->shiptype == CataBeastRammingFrigate)
+        frigstat = &CataclysmBeastRammingFrigateStatic;
 
     statinfo->custstatinfo = frigstat;
 

@@ -119,6 +119,10 @@ static NumStrXlate shiptypeinfo[] =
     { (uword)Junk_SGun,  strdollar(Junk_SGun)},
     { (uword)ResearchStationBridge,  strdollar(ResearchStationBridge)},
     { (uword)ResearchStationTower,  strdollar(ResearchStationTower)},
+    { (uword)TestSphereShip, "TestSphereShip" },
+#define CATA_BEAST_SHIP(id, source, name, retailId, beastRace) { (uword)id, source },
+#include "CataclysmBeastShips.def"
+#undef CATA_BEAST_SHIP
 #define CATA_SHIP(id, source, name, header) { (uword)id, source },
 #include "CataclysmShips.def"
 #undef CATA_SHIP
@@ -568,6 +572,10 @@ char *NisRaceToStr(ShipRace race)
 char *ShipTypeToNiceStr(ShipType shiptype)
 {
     switch(shiptype){
+        case TestSphereShip: return "Test Sphere Ship";
+#define CATA_BEAST_SHIP(id, source, name, retailId, beastRace) case id: return name;
+#include "CataclysmBeastShips.def"
+#undef CATA_BEAST_SHIP
 #define CATA_SHIP(id, source, name, header) case id: return name;
 #include "CataclysmShips.def"
 #undef CATA_SHIP
