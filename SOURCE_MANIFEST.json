@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.4.5",
+  "version": "1.4.6",
   "snapshot": "Full current engine, shaders, tests, dedicated server, importer, packaging tools and release profile",
   "excluded": [
     "retail archives/models/audio",
@@ -84,7 +84,7 @@
     {
       "path": "README.md",
       "size": 40276,
-      "sha256": "d405faaa96627a8a7272ee1b3b7db1129cf69960ef460ffe90ce29beabb2b11e"
+      "sha256": "23197941df99219632f4496b8a0f652a2d24380c1e0b25e85c140f3d989799eb"
     },
     {
       "path": "RELEASE_NOTES_1.0.1.md",
@@ -160,6 +160,11 @@
       "path": "RELEASE_NOTES_1.4.5.md",
       "size": 3130,
       "sha256": "081f91e27b3ba3a235084c727cf4ea174281b18b5d4ca7c75f790580bd3fe2f1"
+    },
+    {
+      "path": "RELEASE_NOTES_1.4.6.md",
+      "size": 930,
+      "sha256": "28adf6599954933cc845a63adc4076694a86b271a1adc39ab5060124c5cf7984"
     },
     {
       "path": "RELEASE_NOTES_1.4.md",
@@ -587,6 +592,16 @@
       "sha256": "cc8fd903311378bcd88f3b3e6ba7a50bc94d83e4241477ef1ca35a04e991b510"
     },
     {
+      "path": "assets/Missions/CataclysmMission04.rtxlight",
+      "size": 604,
+      "sha256": "1c3259c7ab1dd2dd642f3fd3d1895f3de0ba46498950605f0530d6326951d01f"
+    },
+    {
+      "path": "assets/Missions/CataclysmMission04.rtxmap",
+      "size": 827,
+      "sha256": "ffe9c9792c3533e944170a4c22131d5602240ae8030c1b4a609bdecd403b25b6"
+    },
+    {
       "path": "assets/Missions/LOCAL_IMPORT.txt",
       "size": 75,
       "sha256": "88771a7d0919ade436845661713c288451b8b30da00624619b26b4cb22d200a3"
@@ -747,14 +762,19 @@
       "sha256": "1b27678ee21105bfda79206d2f4960f1e8c776a89da67679c79add9f3e157876"
     },
     {
+      "path": "assets/Missions/RMHarvestableDust-Mission22.cfg",
+      "size": 74,
+      "sha256": "da7373676889ee8348681b7f1700dd7f9823e4aded25adb29e71a98c1c6705bf"
+    },
+    {
       "path": "assets/Missions/SKY_PROVENANCE.md",
       "size": 3950,
       "sha256": "28afc1a6a595e20922d41e5449fd7226b40364c572e234b04886ab3c2a6269e8"
     },
     {
       "path": "assets/Missions/authored-defaults.json",
-      "size": 6644,
-      "sha256": "1cc006c5636162fe17edb277bac2733b6d0491533886470c31a10429a22f52b5"
+      "size": 7863,
+      "sha256": "e6353f827453498a23f25a0bb4bfffb1f3bb44f6658ebc632f2aa7d7f78d01d6"
     },
     {
       "path": "assets/Parades/Parade-Kushan.cfg",
@@ -9878,18 +9898,23 @@
     },
     {
       "path": "assets/Release/Content/missions/CataclysmMission03.rtxlight",
-      "size": 608,
-      "sha256": "dc6f9604dc43c171dee81791d2e844b73e4102339bec6fc570af00a2fde0cd8a"
+      "size": 623,
+      "sha256": "ac01d92e68e8b6b32201891b3883f4176ee5d2059176eb50381538490b9856cc"
     },
     {
       "path": "assets/Release/Content/missions/CataclysmMission03.rtxmap",
-      "size": 825,
-      "sha256": "813845525081390b6d01b765a79ae58b247c2b58dc28f0f428d291b3b0ee2c85"
+      "size": 815,
+      "sha256": "4567286c3114a8d708c10345ef20a5a4452e6905df0853d9aa44190bb8b6136d"
+    },
+    {
+      "path": "assets/Release/Content/missions/cataclysmmission04.rtxlight",
+      "size": 604,
+      "sha256": "1c3259c7ab1dd2dd642f3fd3d1895f3de0ba46498950605f0530d6326951d01f"
     },
     {
       "path": "assets/Release/Content/missions/cataclysmmission04.rtxmap",
       "size": 827,
-      "sha256": "35b8916da6a8a99600d06f2a83c976f0874089092ed961ace9a90a3e353cde4c"
+      "sha256": "ffe9c9792c3533e944170a4c22131d5602240ae8030c1b4a609bdecd403b25b6"
     },
     {
       "path": "assets/Release/Content/missions/mission01.rtxlight",
@@ -23113,8 +23138,8 @@
     },
     {
       "path": "assets/Release/content-inventory.json",
-      "size": 2699972,
-      "sha256": "6020734ea0236fdc40cf17dabf9bb1735cf6fa2358d904a54ca2b1b02dbffbb4"
+      "size": 2700165,
+      "sha256": "816f511c8182d4338fff843de9fea8677b08ac146dee8164a5f6806fa5f02b6f"
     },
     {
       "path": "assets/Release/defaults.cfg",
@@ -23128,8 +23153,8 @@
     },
     {
       "path": "assets/Release/mission-authoring.json",
-      "size": 7636,
-      "sha256": "64829cf32b766333678c60428d552b17697f8eef4f3945c5737550d321e7896b"
+      "size": 7863,
+      "sha256": "e6353f827453498a23f25a0bb4bfffb1f3bb44f6658ebc632f2aa7d7f78d01d6"
     },
     {
       "path": "assets/UI/ART_PROVENANCE.md",
@@ -25353,8 +25378,8 @@
     },
     {
       "path": "src/Game/BackdropMapPolicy.h",
-      "size": 3661,
-      "sha256": "942401e92bf8e1770107cd8c9bb1faffa13780890559641f38e70b268a645899"
+      "size": 3833,
+      "sha256": "191c5b4ac63427ac796ca3bcc45118cc894853936185c2d1b1458e7e06fe6613"
     },
     {
       "path": "src/Game/BadgePresentation.h",
@@ -26803,13 +26828,13 @@
     },
     {
       "path": "src/Game/RemasteredBackdrop.c",
-      "size": 7145,
-      "sha256": "4bdbaac71a3462f4d67a30113600fe450b1e0330927c0913162d9e6e99545484"
+      "size": 7354,
+      "sha256": "d3bc64f932a1988a29856274c2d0c723114830e99419f0d2c73c4cca8766d3e1"
     },
     {
       "path": "src/Game/RemasteredBackdrop.h",
-      "size": 345,
-      "sha256": "631b913a09f9923efd4c0b0a6f7c6c6cc4983cfe1cdd92729a15268fb61aa695"
+      "size": 387,
+      "sha256": "661bf2d0e26ccd5218062ce0728b89b5c18d433489d206f80abec8c102e5e697"
     },
     {
       "path": "src/Game/RemasteredBackdropScene.inc",
@@ -28658,8 +28683,8 @@
     },
     {
       "path": "src/SDL/render.c",
-      "size": 228587,
-      "sha256": "1f29c9c273067c72709f9fd5c5a901b7cef605a7f45496f9eed55016c6bbd3fc"
+      "size": 228589,
+      "sha256": "37dc12fe487830758902448e4e1e817910a997beff32aadb06c4fb65b720058b"
     },
     {
       "path": "src/SDL/render.h",
@@ -30524,7 +30549,7 @@
     {
       "path": "tools/UpdaterVersion.h",
       "size": 97,
-      "sha256": "3975425ff6e4cc766299bb1093a77cae9c9a5b76b14484ef76bc028b5f47866a"
+      "sha256": "9a85d022014d03edcaf2c4e4e76ab80fca6f88d0373894057ddbfa6e7fe48a0d"
     },
     {
       "path": "tools/ai-lab/README.md",
@@ -30563,8 +30588,8 @@
     },
     {
       "path": "tools/audit_campaign_release.py",
-      "size": 6224,
-      "sha256": "2ac4167e8aecd15adda5cf77fb1c2ba75f1b54ef02b33d484c00af10cb2cb2dd"
+      "size": 7152,
+      "sha256": "42543eff84676b7a892ef7318de7a7d434d30d14dd4cc93f989cba1ef00a6a61"
     },
     {
       "path": "tools/audit_classic_kushan_bindings.py",
@@ -31418,8 +31443,8 @@
     },
     {
       "path": "tools/openhw_updater.py",
-      "size": 43683,
-      "sha256": "d576baff717d1233c0cfd90b0e3b303e701728293f60124721a5a296ad091c22"
+      "size": 47441,
+      "sha256": "97eb5628b868cd22095859136f2f5e3f7497c4d69181ab1b877f054ba6af3f9a"
     },
     {
       "path": "tools/openhw_weapon_presentation.py",
@@ -31518,8 +31543,8 @@
     },
     {
       "path": "tools/release_content_policy.py",
-      "size": 16555,
-      "sha256": "ef11651c35cf9ae391bc165ae836297ac738e96cbfdc622c023a88672d6e0321"
+      "size": 17185,
+      "sha256": "99a29804a448f84cca45b44c5aad7f25a81bfe5f75cfebe96aeb4f929ddfb8d2"
     },
     {
       "path": "tools/release_event_edits.py",
@@ -31903,8 +31928,8 @@
     },
     {
       "path": "updates/stable.json",
-      "size": 8086,
-      "sha256": "f3e4e902e297086d41eb9c02fe5892237a2e18acdc96e50dd7b35314c7425e76"
+      "size": 8592,
+      "sha256": "56d9359e6a8126436335ef2349d13f47cc4c30a5d0b4463b272214ac67516c02"
     },
     {
       "path": "vcpkg.json",

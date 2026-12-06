@@ -5,10 +5,12 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 
-from openhw_updater import UPDATER_VERSION, compare_versions
-from release_content_policy import CATACLYSM_SKY_FILES, CATACLYSM_SKY_ROOT
+from openhw_updater import UPDATER_VERSION, compare_versions, retired_mission_sky
+from release_content_policy import CATACLYSM_SKY_FILES, CATACLYSM_SKY_ROOT, CATACLYSM_TEST_SKY_FILES
 from release_mission_authoring import select_mission_files
 from release_sky_lighting import MISSION_LIGHTING_IDS, missing_pairs
+
+TEST_SKY_BASENAMES = {name.lower() for name in CATACLYSM_TEST_SKY_FILES}
 
 
 def stream_hash(stream):
@@ -31,7 +33,9 @@ def package_check(package, expected):
                 if stream_hash(stream) != digest:
                     different.append(name)
         return {'verified': len(expected)-len(missing)-len(different),
-                'missing': missing, 'different': different}
+                'missing': missing, 'different': different,
+                'test_sky_files': sorted(name for name in members.values()
+                                         if name.rsplit('/',1)[-1].lower() in TEST_SKY_BASENAMES)}
 
 
 def installed_check(root, expected):
@@ -105,15 +109,23 @@ def audit(current, installer, patch, feed, fresh_install=None, updated_installs=
     if fresh_install:
         checks['fresh_install_replay'] = installed_check(fresh_install, installed)
         checks['fresh_install_replay']['missing'].extend(check_remastered_backgrounds(fresh_install))
+        checks['fresh_install_replay']['test_sky_files'] = [name for name in CATACLYSM_TEST_SKY_FILES
+                                                           if (fresh_install/'Data/Missions'/name).exists()]
     else:
         checks['fresh_install_replay'] = {'replay_required': True}
     if updated_installs:
         for root in updated_installs:
-            checks['upgrade_replay/'+root.name] = installed_check(root, installed)
+            result = installed_check(root, installed)
+            transactions = root/'Development/Updater/Transactions'
+            result['test_sky_files'] = [name for name, _ in retired_mission_sky(root)]
+            for backup in sorted(transactions.glob('*/backup')):
+                result['test_sky_files'].extend(
+                    backup.relative_to(root).as_posix()+'/'+name for name, _ in retired_mission_sky(backup))
+            checks['upgrade_replay/'+root.name] = result
     else:
         checks['upgrade_replay'] = {'replay_required': True}
     failed = any(value for result in checks.values() for name,value in result.items()
-                 if name in ('missing','different','missing_or_invalid_hw1_sky_pairs','replay_required'))
+                 if name in ('missing','different','test_sky_files','missing_or_invalid_hw1_sky_pairs','replay_required'))
     ok = not failed and all(checks['update_feed'].values())
     return {'version':version, 'passed':ok, 'checks':checks}
 

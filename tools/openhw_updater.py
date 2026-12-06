@@ -19,13 +19,19 @@ import urllib.parse
 import uuid
 import zipfile
 
-UPDATER_VERSION = '1.4.5'
+UPDATER_VERSION = '1.4.6'
 PROTOCOL = 4
 MANIFEST_URL = 'https://openhw.tech/updates/stable.json'
 FALLBACK_MANIFEST_URL = 'https://raw.githubusercontent.com/dovahkiinjeff/OpenHW/main/updates/stable.json'
 REPOSITORY_DOWNLOAD = 'https://github.com/dovahkiinjeff/OpenHW/releases/download/'
 FOOTER = struct.Struct('<16sQQ32s')
 MAX_JSON = 4 * 1024 * 1024
+CATACLYSM_DUST_DEFAULT = 'RMHarvestableDust-Mission22.cfg'
+CATACLYSM_TEST_SKY_BYTES = 268435604
+LEGACY_CATACLYSM_DOWNLOADS = {
+    'cbdb0e86bc0bda521c1e3cde52c92c640085249f36866fa0349c9754cb2fe5b4': 929470267,
+    'da9e63582068b53659c1781f75e58c5397e74001b3289821a4bf7f1d03fafb7f': 1299572517,
+}
 
 
 class UpdateError(RuntimeError): pass
@@ -145,6 +151,8 @@ def writable_member(name):
         from release_mission_authoring import MISSION_DEFAULT
         if MISSION_DEFAULT.fullmatch(parts[2]):
             return True
+    if parts == [CATACLYSM_DUST_DEFAULT.lower()]:
+        return True
     if p.suffix.lower() in ('.cfg','.rtxmap','.rtxlight','.rtxdust'):
         return False
     if parts[0] in ('savedgames','mods','modding','source','rtxexports','rtxlighting','screenshots'):
@@ -469,11 +477,50 @@ def rollback(root, transaction, journal):
 
 def recover(root, progress):
     transactions = inside(root, 'Development/Updater/Transactions')
+    retire_test_sky = False
     for path in sorted(transactions.glob('*/transaction.json')):
         journal = read_json(path)
         if journal.get('state') == 'applying':
             stop_if_game_running(); progress('Restoring an interrupted update...', None)
             rollback(root, path.parent, journal)
+        elif journal.get('state') == 'complete':
+            discard_retired_backups(path.parent, journal)
+            retire_test_sky |= journal.get('retire_cataclysm_test_sky') is True
+    if retire_test_sky:
+        discard_cataclysm_test_payloads(root)
+
+
+def discard_retired_backups(transaction, journal):
+    for row in journal['files']:
+        if row.get('retired'):
+            inside(transaction/'backup', row['path']).unlink(missing_ok=True)
+
+
+def retired_mission_sky(root):
+    from release_content_policy import CATACLYSM_SKY_ROOT, CATACLYSM_TEST_SKY_FILES
+    folders = ('Data/Missions', 'Development/'+CATACLYSM_SKY_ROOT)
+    for folder in folders:
+        for name, checksum in CATACLYSM_TEST_SKY_FILES.items():
+            relative = folder+'/'+name
+            target = inside(root, relative)
+            if target.is_file() and target.stat().st_size == CATACLYSM_TEST_SKY_BYTES and digest(target) == checksum:
+                yield relative, checksum
+
+
+def discard_cataclysm_test_payloads(root):
+    """Retire verified test files from finalized updater backups and downloads."""
+    transactions = inside(root, 'Development/Updater/Transactions')
+    for path in transactions.glob('*/transaction.json'):
+        journal = read_json(path)
+        if journal.get('state') not in ('complete', 'rolled-back'):
+            continue
+        backup = inside(root, path.parent.relative_to(root).as_posix()+'/backup')
+        for name, _ in retired_mission_sky(backup):
+            inside(backup, name).unlink(missing_ok=True)
+    for checksum, size in LEGACY_CATACLYSM_DOWNLOADS.items():
+        cached = inside(root, 'Development/Updater/Downloads/'+checksum+'.exe')
+        if cached.is_file() and cached.stat().st_size == size and digest(cached) == checksum:
+            cached.unlink()
 
 
 def repair_skies(root, select_collection, progress):
@@ -530,6 +577,9 @@ def apply_patch(root, patch, package, progress, select_collection=lambda: None, 
     progress('Checking patch '+patch['to']+'...', None)
     payload, metadata = unpack_payload(package, transaction, patch)
     rows = payload['files']
+    dust_default = next((row for row in rows if row['path'].lower() == CATACLYSM_DUST_DEFAULT.lower()), None)
+    if dust_default and inside(root, dust_default['path']).is_file():
+        rows = [row for row in rows if row is not dust_default]
     launcher = next((row for row in rows if row['path'].lower() == 'launcher.exe'), None)
     if launcher:
         name = launcher['path']
@@ -552,6 +602,22 @@ def apply_patch(root, patch, package, progress, select_collection=lambda: None, 
             backup = inside(transaction/'backup', name); backup.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(target, backup); record['old_sha256'] = digest(backup)
         journal['files'].append(record)
+    retire_test_sky = any(manifest.get('retire_cataclysm_test_sky') is True for manifest in (patch, payload))
+    retired = dict(retired_mission_sky(root)) if retire_test_sky else {}
+    if retire_test_sky:
+        journal['retire_cataclysm_test_sky'] = True
+    if set(retired).intersection(names):
+        raise UpdateError('The patch both replaces and removes a mission sky')
+    for name, checksum in retired.items():
+        target = inside(root, name)
+        backup = inside(transaction/'backup', name); backup.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(target, backup)
+        except OSError:
+            shutil.copyfile(target, backup)
+        if digest(backup) != checksum:
+            raise UpdateError('A mission sky changed during update staging')
+        journal['files'].append(dict(path=name, existed=True, old_sha256=checksum, retired=True))
     for row in rows:
         target = inside(root, row['path'])
         if 'previous_sha256' in row and (digest(target) if target.is_file() else None) != row['previous_sha256']:
@@ -566,6 +632,11 @@ def apply_patch(root, patch, package, progress, select_collection=lambda: None, 
         actions(root, patch, rows, select_collection, progress)
         for row in rows:
             if digest(inside(root,row['path'])) != row['sha256']: raise UpdateError('Installed file verification failed')
+        for name, checksum in retired.items():
+            target = inside(root, name)
+            if digest(target) != checksum:
+                raise UpdateError('A mission sky changed during the update')
+            target.unlink()
         current = read_json(root/'version.json') if (root/'version.json').is_file() else {}
         hashes = {r['path']:r['sha256'] for r in rows}
         for field in ('local_build','base_release','release_hashes_before_local_candidate','release_hashes_before_local_fix'): current.pop(field,None)
@@ -578,6 +649,9 @@ def apply_patch(root, patch, package, progress, select_collection=lambda: None, 
     except BaseException:
         rollback(root, transaction, journal)
         raise
+    discard_retired_backups(transaction, journal)
+    if retire_test_sky:
+        discard_cataclysm_test_payloads(root)
     return patch['to']
 
 

@@ -13,14 +13,14 @@ missionTuning 13 100
 enabled 1
 sourceValid 1
 direction 0.620176733 0.743667662 0.249678537
-sunIntensity 1
-godRayStrength 1.54999948
-godRayColorOverride 0
-godRayColor 1 1 1
-sourceColorScale 3.5345912 3.0273931 2.58981061
+sunIntensity 4
+godRayStrength 1.99999905
+godRayColorOverride 1
+godRayColor 1 0.748162866 0.00314468145
+sourceColorScale 3.98742127 1.9307512 0
 ambientEnabled 1
 ambientScale 0.200000003
 ambientColorOverride 1
-ambientColor 1.7249316 2.62489581 3.97484279
+ambientColor 0.962462008 2.7064724 3.97484279
 replaceMapLights 0
 lightCount 0

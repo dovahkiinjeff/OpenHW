@@ -27,6 +27,12 @@ static int hwBackdropAssetForName(const char *path)
     return mission>=1 && mission<=16 ? mission : 0;
 }
 
+static int hwBackdropCataclysmSkyNumber(int mission)
+{
+    const int number = hwCataclysmMissionNumber((MissionEnum)mission);
+    return number >= 2 && number <= 4 ? number : 0;
+}
+
 /* A scripted cinematic environment must override the mission backdrop. Unknown
    environments return zero so the original BTG remains the safe fallback. */
 static int hwBackdropRenderAsset(int story, int mission, const char *background, int cinematicEnvironment)
@@ -34,8 +40,8 @@ static int hwBackdropRenderAsset(int story, int mission, const char *background,
     /* Hiigara: reuse the complete final-mission scene, including its planet
        and moon, while retaining a separate Cataclysm authoring context. */
     if(story && mission==MISSION_CATA_1_HIIGARA)return 16;
-    if (story && mission == MISSION_CATA_3_ECCLESIAM && !cinematicEnvironment)
-        return MISSION_CATA_3_ECCLESIAM;
+    if (story && !cinematicEnvironment && hwBackdropCataclysmSkyNumber(mission))
+        return mission;
     if (cinematicEnvironment || !story) return hwBackdropAssetForName(background);
     return mission >= 1 && mission <= 16 ? mission : 0;
 }

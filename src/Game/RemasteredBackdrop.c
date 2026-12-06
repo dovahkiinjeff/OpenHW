@@ -64,7 +64,7 @@ static bool32 loadBackdrop(sdword mission)
     size_t size = 0;
     unsigned char *bytes;
     unsigned int count, i;
-    const bool32 ecclesiam = mission == MISSION_CATA_3_ECCLESIAM;
+    const int cataclysm = hwBackdropCataclysmSkyNumber(mission);
     unsigned char radial[32*32*4];
     if (loadedMission == mission) return TRUE;
     if (attemptedMission == mission) return FALSE;
@@ -72,8 +72,8 @@ static bool32 loadBackdrop(sdword mission)
     attemptedMission = mission;
     base = SDL_GetBasePath();
     if (base == NULL) return FALSE;
-    if (ecclesiam)
-        snprintf(path, sizeof(path), "%sData/Missions/CataclysmMission03_stars.bin", base);
+    if (cataclysm)
+        snprintf(path, sizeof(path), "%sData/Missions/CataclysmMission%02d_stars.bin", base, cataclysm);
     else if (getenv("HW_IMPORTED_ASSETS"))
         snprintf(path, sizeof(path), "%s/RemasteredBackgrounds/mission%02d_stars.bin", getenv("HW_IMPORTED_ASSETS"), mission);
     else
@@ -100,13 +100,13 @@ static bool32 loadBackdrop(sdword mission)
         { releaseBackdrop(); return FALSE; }
     }
     starCount = count;
-    if (ecclesiam)
-        snprintf(path, sizeof(path), "Missions/CataclysmMission03_sky.dds");
+    if (cataclysm)
+        snprintf(path, sizeof(path), "Missions/CataclysmMission%02d_sky.dds", cataclysm);
     else
         snprintf(path, sizeof(path), "RemasteredBackgrounds/mission%02d_sky.dds", mission);
     if (!modernMissionBackdropLoadSkyTexture(path, &skyTexture))
     { releaseBackdrop(); return FALSE; }
-    if (ecclesiam)
+    if (cataclysm == 3)
     {
         if (modernMissionBackdropLoadSkyHemisphere(
                 "Missions/CataclysmMission03_sky_north.dds", &skyNorthTexture) &&
@@ -118,7 +118,7 @@ static bool32 loadBackdrop(sdword mission)
             skyNorthTexture = 0;
         }
     }
-    else
+    else if (!cataclysm)
     {
         base = SDL_GetBasePath();
         if (!loadScene(mission, getenv("HW_IMPORTED_ASSETS") ? getenv("HW_IMPORTED_ASSETS") : base))
@@ -143,8 +143,9 @@ static bool32 loadBackdrop(sdword mission)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 32, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, radial);
     trClearCurrent();
     loadedMission = mission;
-    if (ecclesiam)
-        HW_DIAG_FPRINTF(stderr, "[RemasteredBackdrop] Cataclysm Mission 03 authored HDR sky + %u stars.\n", starCount);
+    if (cataclysm)
+        HW_DIAG_FPRINTF(stderr, "[RemasteredBackdrop] Cataclysm Mission %02d authored HDR sky + %u stars.\n",
+            cataclysm, starCount);
     else
         HW_DIAG_FPRINTF(stderr, "[RemasteredBackdrop] Mission %02d native sky + %u RM stars; BTG visuals bypassed.\n", mission, starCount);
     return TRUE;
@@ -189,4 +190,9 @@ bool32 remasteredBackdropRender(real32 fade)
 bool32 remasteredBackdropActive(void)
 {
     return renderedBackdrop && loadedMission == backdropAssetMission();
+}
+
+bool32 remasteredBackdropHasScene(void)
+{
+    return remasteredBackdropActive() && !hwBackdropCataclysmSkyNumber(loadedMission);
 }

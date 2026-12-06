@@ -5,5 +5,6 @@
 bool32 remasteredBackdropPrepare(void);
 bool32 remasteredBackdropRender(real32 fade);
 bool32 remasteredBackdropActive(void);
+bool32 remasteredBackdropHasScene(void);
 void remasteredBackdropShutdown(void);
 #endif

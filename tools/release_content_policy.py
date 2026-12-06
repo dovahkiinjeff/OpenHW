@@ -35,14 +35,22 @@ CATACLYSM_NATIVE_SHIPS = frozenset({
 CATACLYSM_NATIVE_ROOT = 'Content/cataclysm-native'
 CATACLYSM_ASSET_AUTHOR = 'Herocrafter1987'
 CATACLYSM_SKY_ROOT = 'Content/cataclysm-sky'
-# Ecclesiam's photographic composite, processed star catalogue and credits.
-# Pin this exact set so capturing a developer install cannot pick up unrelated DDS or BIN files.
+# Release the 8192x4096 packed BC6H sky with its star catalogue and credits.
+# The 16K-per-hemisphere test textures are optional local art.
 CATACLYSM_SKY_FILES = {
-    'CataclysmMission03_sky.dds': '30ab8abf17b93a3e98a7c996142697dc23e1fe91fb767dd2536ed08b4f741442',
-    'CataclysmMission03_sky_north.dds': 'b337f257d7e5342f7fa48cf520930fcdcf7969920a9d0100d1b78df42a50ee68',
-    'CataclysmMission03_sky_south.dds': '554330f7e66becefc35c6eb243f223861a6ea381cceacdbc0e992f3a1fbcdc17',
+    'CataclysmMission02_sky.dds': '0a67c25fd94935134087d4ef6644878cc157dc5150ab014ea7638905aff03721',
+    'CataclysmMission02_stars.bin': 'c4f70d7e27a1812c18aece0e02a1344bd454b0d5ae2ef0ee79551a27cd35bc20',
+    'CataclysmMission02-sky-CREDITS.txt': '727790478c905ca0ea3b5372dedfebfb4f60995223613548eb77db477d4b12dd',
+    'CataclysmMission03_sky.dds': '710c72c0844ebdfd443f19a924d60e67768081081ce9a1c7444156db77475c5d',
     'CataclysmMission03_stars.bin': '5a2a569f7ae090dee8eac8d8ace448124f9391af7dd7466f949d35f5c303d39e',
     'CataclysmMission03-sky-CREDITS.txt': '506ac8289f71b37e56b2f2b962d94fa02322e00dd0fedf58d9a7ab5ec95ef8f3',
+    'CataclysmMission04_sky.dds': 'c11e38bd545bbf26b0fffc1f6555c8364dc9e0397495813be5760324559cf009',
+    'CataclysmMission04_stars.bin': 'b7365ca1c40f7bc6357ff3f3a4e784a4d1616e874b0e9ddfd45322734af90eea',
+    'CataclysmMission04-sky-CREDITS.txt': '94b7d9ba1ef37f0d3c0a50fb2d5def6cd585381480b6bda88699cff2c7a06bd8',
+}
+CATACLYSM_TEST_SKY_FILES = {
+    'CataclysmMission03_sky_north.dds': 'b337f257d7e5342f7fa48cf520930fcdcf7969920a9d0100d1b78df42a50ee68',
+    'CataclysmMission03_sky_south.dds': '554330f7e66becefc35c6eb243f223861a6ea381cceacdbc0e992f3a1fbcdc17',
 }
 GAME_FORMATS = {'.big', '.obig', '.hwt', '.hod', '.mad', '.geo', '.peo',
                 '.mex', '.lod', '.shp', '.script', '.mif', '.ebg',

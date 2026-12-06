@@ -1,12 +1,12 @@
 # OpenHW
 
-**Latest release:** [OpenHW 1.4.5](RELEASE_NOTES_1.4.5.md). Existing players can use **Update Now** in Launcher. For a new installation, run the full installer in a new writable folder and select your owned Homeworld Remastered Collection.
+**Latest release:** [OpenHW 1.4.6](RELEASE_NOTES_1.4.6.md). Existing players can use **Update Now** in Launcher. For a new installation, run the full installer in a new writable folder and select your owned Homeworld Remastered Collection.
 
-To play Cataclysm, choose **Select Cata Data Path** on Launcher’s main screen and select the folder containing your owned Cataclysm or Emergence copy of `cataclysm.big`. OpenHW 1.4.5 includes Cataclysm Missions 1–4.
+To play Cataclysm, choose **Select Cata Data Path** on Launcher’s main screen and select the folder containing your owned Cataclysm or Emergence copy of `cataclysm.big`. OpenHW 1.4.6 includes Cataclysm Missions 1–4.
 
 [![OpenHW](assets/UI/startup_splash.png)](https://github.com/dovahkiinjeff/OpenHW/releases/latest)
 
-[**Download the complete OpenHW 1.4.5 installer**](https://openhw.tech/downloads/v1.4.5/OpenHW-Setup.exe) · [Release and source](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4.5) · [Contributors](https://openhw.tech/#/contributors)
+[**Download the complete OpenHW 1.4.6 installer**](https://openhw.tech/downloads/v1.4.6/OpenHW-Setup.exe) · [Release and source](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4.6) · [Contributors](https://openhw.tech/#/contributors)
 
 The following sections document earlier OpenHW releases and development features.
 
