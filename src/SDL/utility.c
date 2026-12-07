@@ -685,6 +685,7 @@ scriptEntry utyOptionsList[] =
     {"weaponImpactLightRange", scriptSetUdwordCB, &mainWeaponImpactLightRangePercent},
     {"dlaa",                scriptSetUdwordCB, &mainDlaa},
     {"antiAliasing",        scriptSetUdwordCB, &mainDlaa},
+    {"graphicsApi",         scriptSetUdwordCB, &mainGraphicsApi},
     {"frameGeneration",     scriptSetUdwordCB, &mainFrameGeneration},
     {"pathSamples",         scriptSetUdwordCB, &mainPathTracingSamples},
     {"pathBounces",         scriptSetUdwordCB, &mainPathTracingBounces},

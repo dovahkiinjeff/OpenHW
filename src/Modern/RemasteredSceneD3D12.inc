@@ -4,6 +4,7 @@
 struct BackgroundProgram
 {
     std::vector<unsigned char> pixelShader;
+    std::vector<uint32_t> vulkanShader;
     std::unordered_map<unsigned int, ComPtr<ID3D12PipelineState>> pipelines;
 };
 std::vector<BackgroundProgram> backgroundPrograms(1);
@@ -122,7 +123,18 @@ ID3D12PipelineState *backgroundPipelineFor(ID3D12Device *device, unsigned int id
     stencil.StencilFunc=D3D12_COMPARISON_FUNC_ALWAYS;
     desc.DepthStencilState.BackFace=stencil;
     ComPtr<ID3D12PipelineState> pso;
-    const HRESULT hr = hwmodern::tryShaderModels(device, [&](hwmodern::ShaderModel model) {
+    // Imported DXBC materials use ps_5_0. Pair them with the same vertex
+    // generation directly; probing SM6 vertex variants first creates invalid
+    // mixed-generation PSOs and pollutes the D3D12 validation queue.
+    bool legacyPixel=true;
+    if(program.pixelShader.size()>=32){
+        unsigned chunks=0;std::memcpy(&chunks,program.pixelShader.data()+28,4);
+        if(chunks<=(program.pixelShader.size()-32)/4)for(unsigned chunk=0;chunk<chunks;++chunk){
+            unsigned offset=0;std::memcpy(&offset,program.pixelShader.data()+32+chunk*4,4);
+            if(offset<=program.pixelShader.size()-4&&!std::memcmp(program.pixelShader.data()+offset,"DXIL",4)){legacyPixel=false;break;}
+        }
+    }
+    auto createPipeline = [&](hwmodern::ShaderModel model) {
         ComPtr<ID3DBlob> vs, errors;
         if (model == hwmodern::ShaderModel::Compatibility)
         {
@@ -139,7 +151,8 @@ ID3D12PipelineState *backgroundPipelineFor(ID3D12Device *device, unsigned int id
         }
         else desc.VS = hwmodern::shaders::BackgroundVS.get(model);
         return device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(pso.ReleaseAndGetAddressOf()));
-    });
+    };
+    const HRESULT hr=legacyPixel?createPipeline(hwmodern::ShaderModel::Compatibility):hwmodern::tryShaderModels(device,createPipeline);
     if (FAILED(hr)) { HW_DIAG_FPRINTF(stderr,"[RemasteredScene] PSO %u/%u failed: 0x%08lx\n",id,flags,hr); return nullptr; }
     program.pipelines.emplace(flags,pso);
     return pso.Get();

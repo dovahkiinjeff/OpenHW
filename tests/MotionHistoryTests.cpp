@@ -1,4 +1,5 @@
 #include "../src/Modern/MotionHistory.h"
+#include "../src/Modern/ModernDlaaCamera.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -38,6 +39,7 @@ void operator delete[](void *memory,size_t) noexcept { ::operator delete(memory)
 namespace
 {
 namespace motion = hwmodern::motionhistory;
+namespace dlaa = hwmodern::dlaacamera;
 unsigned int checks = 0;
 void require(bool ok, const char *message)
 { ++checks; if (!ok) { std::fprintf(stderr, "FAIL: %s\n", message); std::exit(1); } }
@@ -49,6 +51,68 @@ Matrix view(float cameraZ,float angle=0)
 {
     auto m=identity(); m[0]=m[10]=std::cos(angle); m[2]=std::sin(angle); m[8]=-std::sin(angle);
     m[14]=-cameraZ; return m;
+}
+
+void streamlineCameraReprojection()
+{
+    using Point = std::array<double, 4>;
+    const auto transform = [](const Point &point, const dlaa::Matrix &matrix) {
+        Point result = {};
+        for (unsigned col = 0; col < 4; ++col)
+            for (unsigned row = 0; row < 4; ++row)
+                result[col] += point[row] * matrix[4 * row + col];
+        return result;
+    };
+    const auto expectSameNdc = [](const Point &actual, const Point &expected, const char *name) {
+        // The uploaded float matrix should land within 0.4 pixels at 4K,
+        // including the depth/translation cancellation at a 0.05 near plane.
+        for (unsigned axis = 0; axis < 3; ++axis)
+            require(std::abs(actual[axis] / actual[3] - expected[axis] / expected[3]) < 0.0002, name);
+    };
+    const auto expectedClip = [](const Point &worldPoint, const Matrix &viewMatrix,
+                                 double fovDegrees, double aspect) {
+        Point viewPoint = {};
+        for (unsigned row = 0; row < 4; ++row)
+            for (unsigned col = 0; col < 4; ++col)
+                viewPoint[row] += worldPoint[col] * viewMatrix[col * 4 + row];
+        const double distance = -viewPoint[2];
+        const double y = 1.0 / std::tan(fovDegrees * 3.141592653589793 / 360.0);
+        const double depth = dlaa::farPlane * (distance - dlaa::nearPlane) /
+            (distance * (static_cast<double>(dlaa::farPlane) - dlaa::nearPlane));
+        return Point{viewPoint[0] * y / aspect, viewPoint[1] * y, depth * distance, distance};
+    };
+
+    const Matrix currentView = view(1000.0f, 0.12f);
+    const Matrix previousView = view(1014.0f, -0.08f);
+    dlaa::View current, previous;
+    require(dlaa::readView(current, currentView.data(), 58.0f, 2.0f), "read current Streamline camera");
+    require(dlaa::readView(previous, previousView.data(), 61.0f, 1.75f), "read previous Streamline camera");
+    require(!dlaa::readView(previous, nullptr, 61.0f, 1.75f), "missing view invalidates Streamline history");
+    const auto streamMatrix = [](dlaa::Matrix matrix) {
+        for (double &component : matrix)
+            component = static_cast<float>(component);
+        return matrix;
+    };
+    const auto currentToPrevious = streamMatrix(dlaa::reproject(current, previous));
+    const auto previousToCurrent = streamMatrix(dlaa::reproject(previous, current));
+    for (const Point &world : {Point{10, -12, 500, 1}, Point{-34, 6, 0, 1}, Point{416, 110, -2340, 1}})
+    {
+        const auto currentClip = expectedClip(world, currentView, 58.0, 2.0);
+        const auto previousClip = expectedClip(world, previousView, 61.0, 1.75);
+        expectSameNdc(transform(currentClip, currentToPrevious), previousClip, "forward camera reprojection");
+        expectSameNdc(transform(previousClip, previousToCurrent), currentClip, "inverse camera reprojection");
+        expectSameNdc(transform(currentClip, dlaa::reproject(current, current)), currentClip, "stationary camera reprojection");
+        const auto actualClip = transform(transform(world, current.worldToCamera), current.projection);
+        expectSameNdc(actualClip, currentClip, "non-reversed DXR device depth and projection");
+    }
+
+    Matrix first = view(1000000.0f), second = first;
+    second[12] = 0.5f;
+    require(dlaa::readView(current, first.data(), 60.0f, 1.5f), "read distant current camera");
+    require(dlaa::readView(previous, second.data(), 60.0f, 1.5f), "read distant previous camera");
+    const Point distantWorld{0.1, 0, 999999, 1};
+    expectSameNdc(transform(expectedClip(distantWorld, first, 60.0, 1.5), dlaa::reproject(current, previous)),
+                  expectedClip(distantWorld, second, 60.0, 1.5), "small parallax far from world origin");
 }
 Matrix multiply(const Matrix &a,const Matrix &b)
 { Matrix out{}; require(motion::multiplyAffine(a.data(),b.data(),out.data()),"production affine multiply"); return out; }
@@ -409,6 +473,7 @@ void productionWiring()
 }
 int main()
 {
+    streamlineCameraReprojection();
     repeatedShips(); orbitAndObjectMotion(); stableShipsAndLifetime(); stablePartsAndInvalidKeys();
     stableTableGrowthAndCollisions(); stableTableReuseWithoutAllocations();
     projectionAndLod(); productionWiring();

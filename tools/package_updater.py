@@ -47,6 +47,7 @@ def main():
     if any(module not in pyz.toc for module in required): raise ValueError('Installer runtime is missing required modules')
     modules=['openhw_updater','release_sky_lighting','release_mission_authoring','release_ship_art','release_content_policy']
     modules+=['openhw_launcher','openhw_launcher_ui','launcher_settings','launcher_languages','openhw_diagnostics']
+    modules+=['repair_installed_backgrounds','translate_remastered_shaders']
     replacements = {module:compile((source/'tools'/(module+'.py')).read_text(encoding='utf-8'),module+'.py','exec')
                     for module in modules}
     # Some build runtimes ship an SSL policy certificate beside ssl.py.

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "channel": "stable",
-  "latest": "1.4.6",
+  "latest": "1.4.7.5",
   "minimum_protocol": 4,
   "full_install": {
     "version": "1.1.15",
@@ -263,26 +263,44 @@
       "from": [
         "1.4.5"
       ]
+    },
+    {
+      "version": "1.4.7.5",
+      "url": "https://openhw.tech/downloads/v1.4.7.5/OpenHW-Patch-1.4.7.5.exe",
+      "size": 198238991,
+      "sha256": "1ae7083ad2a4bc5d02b313be192a63818bb1a0398ffbf7a6ce1374bdd72bd995",
+      "to": "1.4.7.5",
+      "format": "openhw-exe-zip-v1",
+      "mirrors": [],
+      "post_actions": [
+        {
+          "kind": "repair-mission-skies-v1"
+        }
+      ],
+      "retire_cataclysm_test_sky": true,
+      "from": [
+        "1.4.6"
+      ]
     }
   ],
   "launcher": {
-    "version": "1.4.3",
-    "url": "https://openhw.tech/downloads/v1.4.6/Launcher.exe",
-    "size": 43778802,
-    "sha256": "b3bc0bde2113807b9814c8411a6a66175492f4df65ced3a6154b5bb7adf13ef3"
+    "version": "1.4.7",
+    "url": "https://openhw.tech/downloads/v1.4.7.5/Launcher.exe",
+    "size": 43797779,
+    "sha256": "d74c2653c66a5267d4d33845a831450d03c05706afe272297e34bd8a5e6738ff"
   },
   "updater": {
-    "version": "1.4.6",
-    "url": "https://openhw.tech/downloads/v1.4.6/Updater.exe",
-    "size": 43775090,
-    "sha256": "6e605e61c7ccb2774b56b7e18418a12ca0c201f3faa7e91da3a8e49195e99767",
+    "version": "1.4.7",
+    "url": "https://openhw.tech/downloads/v1.4.7.5/Updater.exe",
+    "size": 43776479,
+    "sha256": "458bc7a1347c7d16e22bcf7285a0824c4c0cca2f99f7d4eff6ce542634a6caa6",
     "protocol": 4
   },
   "fresh_install": {
-    "version": "1.4.6",
-    "url": "https://openhw.tech/downloads/v1.4.6/OpenHW-Setup.exe",
-    "size": 959342525,
-    "sha256": "c0fcadc7a7231ebae2bd9bb4358958238a8d1c18a9e20402cc8523b0a65349d1",
+    "version": "1.4.7.5",
+    "url": "https://openhw.tech/downloads/v1.4.7.5/OpenHW-Setup.exe",
+    "size": 1020966942,
+    "sha256": "ee0cf5b199f1b1e932acee960634330dc9e517a19586ad1b8d3ee25255da7705",
     "format": "openhw-full-v1"
   },
   "installation_policy": {
@@ -290,6 +308,6 @@
     "recovery_page": "https://openhw.tech/#/download",
     "explanation": "1.1.15 is the consolidated full baseline. Earlier versions use the same complete GitHub package in place; player files are preserved. Compatible 1.1 archives are reused; older data is rebuilt from the owned Collection."
   },
-  "release": "1.4.6",
+  "release": "1.4.7.5",
   "updater_only": false
 }

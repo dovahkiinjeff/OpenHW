@@ -1,21 +1,10 @@
 #pragma once
 
 #include <d3d12.h>
+#include "TemporalGuideCamera.h"
 
 namespace hwmodern
 {
-struct FGEffectGuideCamera
-{
-    float position[3] = {};
-    float right[3] = {1.0f, 0.0f, 0.0f};
-    float up[3] = {0.0f, 1.0f, 0.0f};
-    float forward[3] = {0.0f, 0.0f, -1.0f};
-    float verticalFovRadians = 1.0471975512f;
-    float aspect = 1.0f;
-    // Consecutive actual application frame IDs; a gap resets reprojection.
-    unsigned long long frameId = 0;
-};
-
 // Render-thread only; call solely when AMD FG will consume these outputs.
 // Caller has already waited flightSlot's existing fence (three slots).
 // Inputs: opaque R32_FLOAT normal depth + R16G16_FLOAT pixel motion at render

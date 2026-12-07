@@ -1,5 +1,6 @@
 #include "DiagnosticPolicy.h"
 #include "ModernRaytracing.h"
+#include "ModernRayScene.h"
 #include "ShadowDefaults.h"
 #include "DustShadowPolicy.h"
 #include "OpaqueSurfacePolicy.h"
@@ -319,6 +320,11 @@ struct DxrFrameResources
     ReusableUploadBuffer constantsUpload;
     // Texture-copy uploads and one-time BLAS scratch retire with this slot's fence.
     std::vector<ComPtr<ID3D12Resource>> textureStaging;
+    std::vector<ComPtr<ID3D12Resource>> retiredMaterialVariants;
+#if HW_ENABLE_DIAGNOSTICS
+    unsigned long long materialStagingBytes = 0;
+    double materialUploadCpuMs = 0.0;
+#endif
     std::vector<std::shared_ptr<SamplerFeedbackTexture>> streamingStaging;
     std::vector<std::shared_ptr<SamplerFeedbackTexture>> feedbackTextures;
     unsigned long long feedbackSerial = 0;
@@ -335,6 +341,12 @@ struct DxrFrameResources
     unsigned long long shaderTableSignature = 0;
     bool shaderTableValid = false;
     bool tlasBuilt = false;
+};
+
+struct TlasPrebuildEntry
+{
+    unsigned int instanceCount = 0;
+    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes = {};
 };
 
 struct RaytracingState
@@ -424,9 +436,14 @@ struct RaytracingState
     unsigned long long materialBudgetLimitBytes = ~0ull;
     unsigned long long materialAdapterBudgetBytes = 0;
     unsigned long long materialUploads = 0, materialEvictions = 0;
+#if HW_ENABLE_DIAGNOSTICS
+    unsigned long long materialUploadedBytes = 0;
+    double materialUploadCpuMs = 0.0;
+#endif
     std::vector<ComPtr<ID3D12Resource>> retiredSurfaceTexelUploads;
     std::vector<ComPtr<ID3D12Resource>> retiredSurfaceVariantUploads;
     std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instanceDescriptions;
+    std::array<TlasPrebuildEntry, 32> tlasPrebuildCache = {};
     std::vector<GpuInstanceMotion> instanceMotion;
     std::vector<unsigned char> shaderTableBytes;
     std::vector<GpuLight> lightScratch;
@@ -443,16 +460,84 @@ struct RaytracingState
     unsigned long long fullTlasBuilds = 0;
     unsigned long long tlasUpdates = 0;
     unsigned long long tlasReuses = 0;
+#if HW_ENABLE_DIAGNOSTICS
+    unsigned long long tlasPrebuildQueries = 0;
+    unsigned long long tlasPrebuildCacheHits = 0;
+    unsigned long long recordHitchWindow = 0;
+    unsigned int recordHitchesLogged = 0;
+#endif
     unsigned long long uploadBufferAllocations = 0;
     unsigned long long shaderTableRebuilds = 0;
     unsigned long long shaderTableCacheHits = 0;
 };
 
 RaytracingState state;
+#if HW_ENABLE_DIAGNOSTICS
+class RayRecordTiming
+{
+public:
+    enum Phase
+    {
+        Setup, Geometry, Materials, InstanceMotion, Tlas, Lighting,
+        Feedback, ShaderTable, Dispatch, Logging, PhaseCount
+    };
+
+    explicit RayRecordTiming(bool isWarmup) : warmup(isWarmup) {}
+
+    void begin(Phase next)
+    {
+        const auto now = Clock::now();
+        elapsed[phase] = now - phaseStarted;
+        phaseStarted = now;
+        phase = next;
+    }
+
+    ~RayRecordTiming()
+    {
+        const auto now = Clock::now();
+        const auto total = now - started;
+        if (total < std::chrono::milliseconds(35)) return;
+        const auto window = state.materialFrameSerial / 60;
+        if (window != state.recordHitchWindow)
+        {
+            state.recordHitchWindow = window;
+            state.recordHitchesLogged = 0;
+        }
+        if (state.recordHitchesLogged >= 4) return;
+        ++state.recordHitchesLogged;
+
+        elapsed[phase] = now - phaseStarted;
+        const auto ms = [](Clock::duration duration) {
+            return std::chrono::duration<double, std::milli>(duration).count();
+        };
+        HW_DIAG_FPRINTF(stderr,
+            "[DXRRecordHitch] slotSerial=%llu warmup=%u dispatched=%u instances=%zu "
+            "uploadedMaterials=%llu totalMs=%.2f setupMs=%.2f blasAndSurfacesMs=%.2f "
+            "materialsMs=%.2f instanceMotionMs=%.2f tlasMs=%.2f lightsAndConstantsMs=%.2f "
+            "feedbackPrepareMs=%.2f shaderTableMs=%.2f dispatchRecordMs=%.2f loggingMs=%.2f\n",
+            state.materialFrameSerial, warmup ? 1u : 0u, phase == Logging ? 1u : 0u,
+            state.instances.size(), state.materialUploads - initialUploads, ms(total),
+            ms(elapsed[Setup]), ms(elapsed[Geometry]), ms(elapsed[Materials]),
+            ms(elapsed[InstanceMotion]), ms(elapsed[Tlas]), ms(elapsed[Lighting]),
+            ms(elapsed[Feedback]), ms(elapsed[ShaderTable]), ms(elapsed[Dispatch]), ms(elapsed[Logging]));
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    bool warmup;
+    unsigned long long initialUploads = state.materialUploads;
+    Clock::time_point started = Clock::now();
+    Clock::time_point phaseStarted = started;
+    Phase phase = Setup;
+    std::array<Clock::duration, PhaseCount> elapsed = {};
+};
+#endif
+
 float fxLightingStrength = 1.0f;
 unsigned int requestedSamplesPerPixel = 1;
 unsigned int requestedMaximumBounces = 3;
 bool requestedRayReconstruction = false;
+bool nativeRayScene = false;
 float requestedGeneratedNormalStrength = 1.0f;
 float requestedEnvironmentStrength = 1.0f;
 float requestedAuthoredLightStrength = 1.0f;
@@ -1332,6 +1417,9 @@ bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResourc
     {
         auto streaming = state.streamingMaterials[textureIndex];
         if (state.materialTextures[textureIndex] && (!streaming || streaming->readyForSampling())) continue;
+#if HW_ENABLE_DIAGNOSTICS
+        const auto uploadStarted = std::chrono::steady_clock::now();
+#endif
         const bool restoringStreamedTexture = streaming != nullptr;
         const auto &record = materialRecords[textureIndex];
         D3D12_RESOURCE_DESC desc = {};
@@ -1412,7 +1500,9 @@ bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResourc
         std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts(count);
         UINT64 bytes = 0;
         state.device->GetCopyableFootprints(&desc, 0, count, 0, layouts.data(), nullptr, nullptr, &bytes);
-        if (!createUpload(nullptr, bytes, upload)) return false;
+        // Map once below, where the texture data is actually written.
+        if (!createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
+                          D3D12_RESOURCE_STATE_GENERIC_READ, upload)) return false;
         void *mapped = nullptr;
         D3D12_RANGE noRead = {0, 0};
         if (FAILED(upload->Map(0, &noRead, &mapped))) return false;
@@ -1531,6 +1621,14 @@ bool ensureMaterialTextures(ID3D12GraphicsCommandList *commands, DxrFrameResourc
         ++state.materialUploads;
         uploaded = true;
         frame.textureStaging.push_back(upload);
+#if HW_ENABLE_DIAGNOSTICS
+        frame.materialStagingBytes += bytes;
+        state.materialUploadedBytes += bytes;
+        const double uploadCpuMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - uploadStarted).count();
+        state.materialUploadCpuMs += uploadCpuMs;
+        frame.materialUploadCpuMs += uploadCpuMs;
+#endif
     }
     if (uploaded) trimMaterialTextures(!warmup, !warmup || !warmup->adjacentView);
     surfaceTexelsDirty = false;
@@ -1638,9 +1736,25 @@ bool buildTopLevel(ID3D12GraphicsCommandList4 *commands,
         D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE |
         D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
 
-    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO prebuild = {};
-    state.device->GetRaytracingAccelerationStructurePrebuildInfo(
-        &inputs, &prebuild);
+    // TLAS sizing uses a fixed input layout and flags and depends on the
+    // instance count. The CPU query cannot inspect the GPU instance buffer.
+    auto &cached = state.tlasPrebuildCache[inputs.NumDescs % state.tlasPrebuildCache.size()];
+    if (cached.instanceCount != inputs.NumDescs || !cached.sizes.ResultDataMaxSizeInBytes)
+    {
+        cached.instanceCount = inputs.NumDescs;
+        cached.sizes = {};
+        state.device->GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &cached.sizes);
+#if HW_ENABLE_DIAGNOSTICS
+        ++state.tlasPrebuildQueries;
+#endif
+    }
+#if HW_ENABLE_DIAGNOSTICS
+    else
+    {
+        ++state.tlasPrebuildCacheHits;
+    }
+#endif
+    const auto &prebuild = cached.sizes;
     ID3D12Resource *previousTlas = frame.tlas.Get();
     const bool tlasNeedsAllocation = !frame.tlas || frame.tlasCapacity <
         alignUp<unsigned long long>(prebuild.ResultDataMaxSizeInBytes, 256);
@@ -2513,8 +2627,10 @@ bool raytracingInitialize(ID3D12Device *device,
     return true;
 }
 
+static unsigned long long nativeCacheGeneration=1;
 void raytracingShutdown(void)
 {
+    ++nativeCacheGeneration;
     importedMaterialMips.close();
     importedMipHits = importedMipFallbacks = 0;
     const auto &uploadCacheStats = materialUploadCache.stats();
@@ -2568,6 +2684,11 @@ void raytracingShutdown(void)
         frame.streamingStaging.clear();
         frame.feedbackTextures.clear();
         frame.feedbackSerial = 0;
+        frame.retiredMaterialVariants.clear();
+#if HW_ENABLE_DIAGNOSTICS
+        frame.materialStagingBytes = 0;
+        frame.materialUploadCpuMs = 0.0;
+#endif
         releaseReusableUpload(frame.shaderTable);
         frame.tlasScratch.Reset();
         frame.tlas.Reset();
@@ -2594,9 +2715,14 @@ void raytracingShutdown(void)
     state.materialBudgetLimitBytes = ~0ull;
     state.materialAdapterBudgetBytes = 0;
     state.materialUploads = state.materialEvictions = 0;
+#if HW_ENABLE_DIAGNOSTICS
+    state.materialUploadedBytes = 0;
+    state.materialUploadCpuMs = 0.0;
+#endif
     state.retiredSurfaceTexelUploads.clear();
     state.retiredSurfaceVariantUploads.clear();
     state.instanceDescriptions.clear();
+    state.tlasPrebuildCache = {};
     state.instanceMotion.clear();
     state.shaderTableBytes.clear();
     state.lightScratch.clear();
@@ -2637,6 +2763,12 @@ void raytracingShutdown(void)
     state.fullTlasBuilds = 0;
     state.tlasUpdates = 0;
     state.tlasReuses = 0;
+#if HW_ENABLE_DIAGNOSTICS
+    state.tlasPrebuildQueries = 0;
+    state.tlasPrebuildCacheHits = 0;
+    state.recordHitchWindow = 0;
+    state.recordHitchesLogged = 0;
+#endif
     state.uploadBufferAllocations = 0;
     state.shaderTableRebuilds = 0;
     state.shaderTableCacheHits = 0;
@@ -2848,6 +2980,11 @@ void raytracingSetFrameSlot(unsigned int frameSlot)
     completedFrame.feedbackSerial = 0;
     completedFrame.streamingStaging.clear();
     completedFrame.textureStaging.clear();
+    completedFrame.retiredMaterialVariants.clear();
+#if HW_ENABLE_DIAGNOSTICS
+    completedFrame.materialStagingBytes = 0;
+    completedFrame.materialUploadCpuMs = 0.0;
+#endif
     ++state.materialFrameSerial;
     state.gpuMemory.setCurrentFrameIndex(static_cast<unsigned int>(state.materialFrameSerial));
     state.materialResidency.beginFencedSlot(state.activeFrameSlot);
@@ -2857,12 +2994,33 @@ void raytracingSetFrameSlot(unsigned int frameSlot)
     trimMaterialTextures(false, false);
 }
 
+void raytracingRetireMaterialVariantsOnSubmittedSlot()
+{
+    // All prior users of a replaced buffer precede this slot's queue signal.
+    // Release the buffer only when this exact slot fence has completed.
+    auto &submitted = state.frames[state.activeFrameSlot].retiredMaterialVariants;
+    auto &pending = state.retiredSurfaceVariantUploads;
+    if (submitted.empty())
+        submitted.swap(pending);
+    else
+    {
+        for (auto &buffer : pending) submitted.push_back(std::move(buffer));
+        pending.clear();
+    }
+}
+
 void raytracingReleaseCompletedStaging()
 {
+    state.retiredSurfaceVariantUploads.clear();
     for (auto &frame : state.frames)
     {
         frame.textureStaging.clear();
         frame.streamingStaging.clear();
+        frame.retiredMaterialVariants.clear();
+#if HW_ENABLE_DIAGNOSTICS
+        frame.materialStagingBytes = 0;
+        frame.materialUploadCpuMs = 0.0;
+#endif
     }
 }
 
@@ -3507,7 +3665,7 @@ void raytracingUnregisterSurfaceTexture(const void *materialIdentity)
 void raytracingBeginScene(float verticalFieldOfViewDegrees, float aspectRatio,
                           const float viewMatrix[16])
 {
-    if (!state.active || !state.output || viewMatrix == nullptr)
+    if ((!nativeRayScene && (!state.active || !state.output)) || viewMatrix == nullptr)
     {
         return;
     }
@@ -3526,7 +3684,7 @@ void raytracingEndScene(void)
 
 bool raytracingSceneOpen(void)
 {
-    return state.active && state.sceneOpen;
+    return (state.active || nativeRayScene) && state.sceneOpen;
 }
 
 std::string raytracingMotionSnapshot()
@@ -3808,6 +3966,157 @@ void raytracingSubmitGeometry(
     state.instances.push_back(instance);
 }
 
+
+void raySceneUseNativeBackend(bool enabled){nativeRayScene=enabled;}
+
+bool raySceneSnapshot(RaySceneSnapshot &result,const HWModernMapLightEmitter *mapLights,unsigned mapLightCount,
+    const HWModernDynamicLightEmitter *dynamicLights,unsigned dynamicLightCount)
+{
+    result={};
+    if(!nativeRayScene || state.instances.empty())return false;
+    buildLights(mapLights,mapLightCount,dynamicLights,dynamicLightCount,result.lights);
+    const auto &lights=result.lights;
+    const auto sceneHash=buildSceneHash();
+    const bool resetHistory=sceneHash!=state.previousSceneHash;
+    const unsigned nextAccumulationFrame=resetHistory?0u:std::min(state.accumulationFrame+1u,63u);
+    const unsigned nextFrameSeed=state.frameSeed+1u;
+    constexpr float pi = 3.14159265358979323846f;
+    FrameConstants constants = {};
+    constants.tanHalfFieldOfView = std::tan(
+        state.verticalFieldOfViewDegrees * (pi / 360.0f));
+    constants.aspectRatio = state.aspectRatio;
+    constants.lightCount = static_cast<unsigned int>(lights.size());
+    constants.maximumRayDistance = 500000.0f;
+    constants.accumulationFrame = nextAccumulationFrame;
+    constants.samplesPerPixel = requestedSamplesPerPixel;
+    constants.maximumBounces = requestedMaximumBounces;
+    constants.normalDetailStrength = requestedGeneratedNormalStrength;
+    constants.nearPlane = 0.05f;
+    constants.farPlane = constants.maximumRayDistance;
+    constants.resetAccumulation = resetHistory ? 1u : 0u;
+    constants.frameSeed = nextFrameSeed;
+    constants.environmentStrength = requestedEnvironmentStrength;
+    constants.surfaceReflectivity = requestedSurfaceReflectivity;
+    constants.surfaceRoughness = requestedSurfaceRoughness;
+    constants.exposure = requestedExposure;
+    constants.shadowStrength = requestedShadowStrength;
+    constants.shadowReceiverBias = requestedShadowReceiverBias;
+    constants.shadowNormalBias = requestedShadowNormalBias;
+    constants.sunShadowAngularRadius = requestedSunShadowAngularRadiusDegrees * (pi / 180.0f);
+    constants.sunShadowSamples = requestedSunShadowSamples;
+    constants.localShadowSamples = requestedLocalShadowSamples;
+    constants.localShadowAngularRadius = requestedLocalShadowAngularRadiusDegrees * (pi / 180.0f);
+    constants.shadowMaximumDistance = requestedShadowMaximumDistance;
+    constants.contactShadowStrength = requestedContactShadowStrength;
+    constants.contactShadowDistance = requestedContactShadowDistance;
+    constants.rayReconstructionEnabled = requestedRayReconstruction ? 1u : 0u;
+    constants.constantBufferPadding = 0u;
+
+    /* The ray-traced scene is submitted in current view space.  These compact
+       rotation rows let the shader recover a camera-invariant world direction
+       for mission-sky lookup and reproject sky misses into the previous view. */
+    constants.viewToWorldRow0[0] = state.viewMatrix[0];
+    constants.viewToWorldRow0[1] = state.viewMatrix[1];
+    constants.viewToWorldRow0[2] = state.viewMatrix[2];
+    constants.viewToWorldRow0[3] = state.jitter[0];
+    constants.viewToWorldRow1[0] = state.viewMatrix[4];
+    constants.viewToWorldRow1[1] = state.viewMatrix[5];
+    constants.viewToWorldRow1[2] = state.viewMatrix[6];
+    constants.viewToWorldRow1[3] = state.jitter[1];
+    constants.viewToWorldRow2[0] = state.viewMatrix[8];
+    constants.viewToWorldRow2[1] = state.viewMatrix[9];
+    constants.viewToWorldRow2[2] = state.viewMatrix[10];
+    constants.viewToWorldRow2[3] = state.environmentFade;
+
+    const float *previousView = state.previousViewValid ?
+        state.previousViewMatrix : state.viewMatrix;
+    constants.previousWorldToViewRow0[0] = previousView[0];
+    constants.previousWorldToViewRow0[1] = previousView[4];
+    constants.previousWorldToViewRow0[2] = previousView[8];
+    constants.previousWorldToViewRow0[3] = state.previousJitter[0];
+    constants.previousWorldToViewRow1[0] = previousView[1];
+    constants.previousWorldToViewRow1[1] = previousView[5];
+    constants.previousWorldToViewRow1[2] = previousView[9];
+    constants.previousWorldToViewRow1[3] = state.previousJitter[1];
+    constants.previousWorldToViewRow2[0] = previousView[2];
+    constants.previousWorldToViewRow2[1] = previousView[6];
+    constants.previousWorldToViewRow2[2] = previousView[10];
+    constants.previousWorldToViewRow2[3] = 0.0f;
+    constants.environmentIsDualParaboloid =
+        state.environmentIsDualParaboloid ? 1u : 0u;
+    constants.viewHistoryValid = state.previousViewValid ? 1u : 0u;
+    constants.previousTanHalfFieldOfView = state.previousViewValid ?
+        std::tan(state.previousVerticalFieldOfViewDegrees * (pi / 360.0f)) : constants.tanHalfFieldOfView;
+    constants.previousAspectRatio = state.previousViewValid ? state.previousAspectRatio : constants.aspectRatio;
+
+    static_assert(sizeof(constants)==224,"Shared native ray constants ABI");
+    std::memcpy(result.constants.data(),&constants,sizeof(constants));
+    result.historyReset=resetHistory;
+    for(auto &instance:state.instances){
+        if(!instance.geometry||!instance.surfaceVariant)continue;
+        auto &variant=*instance.surfaceVariant;
+        RaySceneGeometry geometry;
+        geometry.identity=instance.geometry;geometry.variantIdentity=&variant;
+        geometry.positions=instance.geometry->positions.data();geometry.vertexCount=unsigned(instance.geometry->positions.size()/3);
+        geometry.indices=instance.geometry->indices.data();geometry.indexCount=unsigned(instance.geometry->indices.size());
+        geometry.surfaces=variant.surfaces.data();geometry.surfaceCount=unsigned(variant.surfaces.size());
+        storeInstanceTransform(reinterpret_cast<float(*)[4]>(geometry.transform),instance.modelView);
+        GpuInstanceMotion motion={};storeInstanceTransform(motion.previousRows,instance.previousModelView);
+        motion.historyIdentity=instance.historyIdentity;std::memcpy(motion.clipEquationEye,instance.clipEquationEye,sizeof(motion.clipEquationEye));
+        motion.flags=(instance.clipEnabled?1u:0u)|(instance.surfaceHistoryValid?2u:0u);motion.engineBlend=instance.engineBlend;
+        std::memcpy(geometry.motion.data(),&motion,sizeof(motion));geometry.mask=instance.instanceMask;geometry.opaque=variant.opaqueForRays;
+        result.instances.push_back(geometry);
+        for(const auto &surface:variant.surfaces)if(surface.flags&gpuSurfaceHasTexture){result.materialIndices.push_back(surface.textureIndex);if(surface.engineBlendEnabled)result.materialIndices.push_back(surface.idleTextureIndex);}
+    }
+    std::sort(result.materialIndices.begin(),result.materialIndices.end());
+    result.materialIndices.erase(std::unique(result.materialIndices.begin(),result.materialIndices.end()),result.materialIndices.end());
+    result.sceneHash=sceneHash;
+    result.cacheGeneration=nativeCacheGeneration;
+    return !result.instances.empty();
+}
+
+void raySceneCommitSnapshot(const RaySceneSnapshot &result)
+{
+    if(!nativeRayScene||result.instances.empty())return;
+    FrameConstants constants{};std::memcpy(&constants,result.constants.data(),sizeof(constants));
+    state.historyReset=result.historyReset;state.accumulationFrame=constants.accumulationFrame;
+    state.previousSceneHash=result.sceneHash;state.frameSeed=constants.frameSeed;
+}
+
+bool raySceneReadRasterMaterial(const void *identity,RayMaterialImage &result)
+{
+    const auto found=surfaceTextures.find(identity);
+    return found!=surfaceTextures.end()&&raySceneReadMaterial(found->second.textureIndex,result);
+}
+
+bool raySceneReadMaterial(unsigned index,RayMaterialImage &result)
+{
+    result={};if(index>=materialRecords.size())return false;
+    result.materialIndex=index;
+    const auto &record=materialRecords[index];
+    DirectX::ScratchImage base,mips;
+    if(FAILED(base.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM,record.width,record.height,4,1)))return false;
+    for(unsigned y=0;y<record.height;++y)for(unsigned x=0;x<record.width;){
+        const auto texels=surfaceTexels.span(size_t(record.offset)+y*record.width+x,record.width-x);
+        if(!texels.size)return false;
+        for(unsigned channel=0;channel<4;++channel)for(size_t pixel=0;pixel<texels.size;++pixel){
+            const auto &texel=texels.data[pixel];const unsigned packed[]={texel.surfaceRgba,texel.emissiveRgba,texel.generatedNormalRgba,texel.ormRgba};
+            const auto image=base.GetImage(0,channel,0);std::memcpy(image->pixels+y*image->rowPitch+(x+pixel)*4,&packed[channel],4);
+        }
+        x+=unsigned(texels.size);
+    }
+    const auto count=materialMipCount(record.width,record.height);PreparedMaterialLayout layout(record.width,record.height);
+    if(count==1)mips=std::move(base);
+    else if(!readPreparedAssetMips(base,layout,count,mips) && FAILED(DirectX::GenerateMipMaps(base.GetImages(),base.GetImageCount(),base.GetMetadata(),DirectX::TEX_FILTER_FANT|DirectX::TEX_FILTER_FORCE_NON_WIC,0,mips)))return false;
+    result.width=record.width;result.height=record.height;result.levels=count;
+    for(unsigned channel=0;channel<4;++channel)for(unsigned level=0;level<count;++level){
+        const auto source=mips.GetImage(level,channel,0);RayMaterialMip mip;mip.width=unsigned(source->width);mip.height=unsigned(source->height);mip.level=level;mip.layer=channel;mip.bytes.resize(size_t(mip.width)*mip.height*4);
+        for(unsigned y=0;y<mip.height;++y)std::memcpy(mip.bytes.data()+size_t(y)*mip.width*4,source->pixels+y*source->rowPitch,size_t(mip.width)*4);
+        result.mips.push_back(std::move(mip));
+    }
+    return true;
+}
+
 bool raytracingRecord(ID3D12GraphicsCommandList *commands,
                       ID3D12Resource *environmentFrame,
                       const HWModernMapLightEmitter *mapLights,
@@ -3822,6 +4131,9 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
     {
         return false;
     }
+#if HW_ENABLE_DIAGNOSTICS
+    RayRecordTiming timing(warmup != nullptr);
+#endif
     ComPtr<ID3D12GraphicsCommandList4> rayCommands;
     HRESULT result = commands->QueryInterface(IID_PPV_ARGS(&rayCommands));
     if (FAILED(result))
@@ -3830,6 +4142,9 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
         return false;
     }
     DxrFrameResources &frame = state.frames[state.activeFrameSlot];
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::Geometry);
+#endif
     for (SceneInstance &instance : state.instances)
     {
         if (!buildGeometry(rayCommands.Get(), *instance.geometry) ||
@@ -3839,16 +4154,28 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
             return false;
         }
     }
-    if (!ensureMaterialTextures(commands, frame, warmup) ||
-        (warmup && warmup->adjacentView) || !uploadInstanceMotion(frame))
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::Materials);
+#endif
+    if (!ensureMaterialTextures(commands, frame, warmup) || (warmup && warmup->adjacentView))
     {
         return false;
     }
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::InstanceMotion);
+#endif
+    if (!uploadInstanceMotion(frame)) return false;
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::Tlas);
+#endif
     if (!buildTopLevel(rayCommands.Get(), frame))
     {
         return false;
     }
 
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::Lighting);
+#endif
     buildLights(mapLights, mapLightCount, dynamicLights, dynamicLightCount,
                 state.lightScratch);
     const std::vector<GpuLight> &lights = state.lightScratch;
@@ -3935,6 +4262,9 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
     if (!updateReusableUpload(&constants, sizeof(constants),
         L"Homeworld DXR constants", frame.constantsUpload)) return false;
 
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::Feedback);
+#endif
     bool captureFeedback = state.feedbackStateObject && state.materialFrameSerial % 60u == 0;
     std::vector<std::shared_ptr<SamplerFeedbackTexture>> captureTextures;
     if (captureFeedback)
@@ -3949,11 +4279,17 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
         }
     captureFeedback = !captureTextures.empty();
     D3D12_DISPATCH_RAYS_DESC dispatch = {};
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::ShaderTable);
+#endif
     if (!createShaderTable(frame, dispatch, captureFeedback))
     {
         return false;
     }
 
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::Dispatch);
+#endif
     // Commit temporal state only after every fallible upload/table allocation.
     // A failed preparation cannot suppress the next scene-history reset.
     state.historyReset = resetHistory;
@@ -4123,6 +4459,9 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
     state.guidanceShaderReadable = true;
     state.rrGuideShaderReadable = true;
 
+#if HW_ENABLE_DIAGNOSTICS
+    timing.begin(RayRecordTiming::Logging);
+#endif
     if (!state.loggedFirstDispatch)
     {
         HW_DIAG_FPRINTF(stderr,
@@ -4153,6 +4492,10 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
             state.tlasReuses, state.tlasUpdates, state.fullTlasBuilds,
             state.uploadBufferAllocations, state.shaderTableRebuilds,
             state.shaderTableCacheHits, state.emissiveCandidates.size());
+#if HW_ENABLE_DIAGNOSTICS
+        HW_DIAG_FPRINTF(stderr, "[DXRTLAS] Prebuild sizes: queries=%llu cacheHits=%llu.\n",
+            state.tlasPrebuildQueries, state.tlasPrebuildCacheHits);
+#endif
         HW_DIAG_FPRINTF(stderr,
             "[TexturePerf] DXR material residency=%zu/%zu records %.1f MiB "
             "(%zu required this frame); uploads=%llu evictions=%llu.\n",
@@ -4176,6 +4519,32 @@ bool raytracingActive(void)
 {
     return state.active && state.output.Get() != nullptr;
 }
+
+#if HW_ENABLE_DIAGNOSTICS
+RaytracingMemoryStats raytracingMemoryStats()
+{
+    RaytracingMemoryStats result;
+    result.requiredBytes = state.materialResidency.requiredBytes();
+    const auto &slot = state.frames[state.activeFrameSlot];
+    result.slotMaterialStagingBytes = slot.materialStagingBytes;
+    result.slotMaterialUploadCpuMs = slot.materialUploadCpuMs;
+    result.materialUploadedBytes = state.materialUploadedBytes;
+    result.materialUploadCpuMs = state.materialUploadCpuMs;
+    result.pendingMipRetireBytes = state.samplerFeedback.pendingRetiredBytes();
+    const auto prepared = materialUploadCache.stats();
+    result.preparedCacheReadBytes = prepared.readBytes;
+    result.preparedCacheWrittenBytes = prepared.writeBytes;
+    for (const auto &buffer : state.retiredSurfaceVariantUploads)
+        result.retiredVariantBytes += buffer->GetDesc().Width;
+    for (const auto &frame : state.frames)
+    {
+        result.materialStagingBytes += frame.materialStagingBytes;
+        for (const auto &buffer : frame.retiredMaterialVariants)
+            result.retiredVariantBytes += buffer->GetDesc().Width;
+    }
+    return result;
+}
+#endif
 
 RaytracingCacheStats raytracingCacheStats(void)
 {
@@ -4229,6 +4598,14 @@ float raytracingAspectRatio(void)
 bool raytracingHistoryReset(void)
 {
     return state.historyReset;
+}
+
+void raytracingCameraHistory(RaytracingCameraView &current, RaytracingCameraView &previous)
+{
+    current = {state.currentViewValid ? state.viewMatrix : nullptr,
+               state.verticalFieldOfViewDegrees, state.aspectRatio};
+    previous = {state.previousViewValid ? state.previousViewMatrix : nullptr,
+                state.previousVerticalFieldOfViewDegrees, state.previousAspectRatio};
 }
 
 unsigned long long raytracingSunVisibilityScene(float viewRows[12])

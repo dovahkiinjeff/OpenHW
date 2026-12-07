@@ -10,6 +10,11 @@
 #include "FGZoomCapture.h"
 #endif
 #include "ModernRaytracing.h"
+#include "ModernRayScene.h"
+#include "ModernCompositeScene.h"
+#if defined(HW_ENABLE_VULKAN)
+#include <SDL2/SDL_events.h>
+#endif
 #include "TextureResolution.h"
 #include "BenchmarkStats.h"
 #include "FrameWorker.h"
@@ -220,6 +225,7 @@ extern "C" float hwModernGraphicsGetFramesPerSecond(void)
 #include "LegacyD3D12GL.h"
 #include "LegacyD3D12Renderer.h"
 #include "LegacyD3D11Renderer.h"
+#include "ModernVulkan.h"
 #endif
 #include <wrl/client.h>
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -529,10 +535,16 @@ float3 SkyToDisplay(float3 radiance)
     return saturate(LinearToSrgb(ToneMapSky(max(radiance, 0.0))));
 }
 
-float3 ApplySkyCoverage(float2 uv, float3 raw, float coverage)
+float3 ApplySkyCoverage(float2 uv, float3 raw, float coverage, bool skipOpaqueSky)
 {
-    uv = saturate(uv);
-    float3 backgroundLinear = BackgroundFrame.Sample(SourceSampler, uv).rgb;
+    coverage = saturate(coverage);
+    // An opaque raster pixel needs no HDR sky sample or display conversion.
+    [branch]
+    if (skipOpaqueSky && coverage >= 1.0)
+        return raw;
+    // The captured background has one mip. Explicit LOD keeps partial
+    // coverage sampling independent of neighboring opaque pixels.
+    float3 backgroundLinear = BackgroundFrame.SampleLevel(SourceSampler, uv, 0).rgb;
     float3 backgroundDisplay = SkyToDisplay(backgroundLinear);
     /* Legacy RGB is already display-referred, while the mission environment
        below it is scene-linear HDR. Alpha in the native world target is now
@@ -541,7 +553,7 @@ float3 ApplySkyCoverage(float2 uv, float3 raw, float coverage)
        for both standard SRC_ALPHA compositing and additive FX (whose alpha
        channel deliberately preserves the destination coverage). */
     return raw + (backgroundDisplay - backgroundLinear) *
-                 (1.0 - saturate(coverage));
+                 (1.0 - coverage);
 }
 
 float2 RasterSceneUv(float2 uv)
@@ -567,14 +579,13 @@ float NativeTrailCoreMask(float2 uv)
 #endif
 }
 
-float3 SceneSample(float2 uv)
+float3 SceneSample(float2 uv, bool skipOpaqueSky = true)
 {
     uv = RasterSceneUv(uv);
-    float3 raw = (AntiAliasingMode == 1
-        ? FilteredWorld.Sample(SourceSampler, uv)
-        : WorldFrame.Sample(SourceSampler, uv)).rgb;
-    float coverage = WorldFrame.Sample(SourceSampler, uv).a;
-    return ApplySkyCoverage(uv, raw, coverage);
+    float4 world = WorldFrame.Sample(SourceSampler, uv);
+    float3 raw = AntiAliasingMode == 1
+        ? FilteredWorld.Sample(SourceSampler, uv).rgb : world.rgb;
+    return ApplySkyCoverage(uv, raw, world.a, skipOpaqueSky);
 }
 
 
@@ -585,7 +596,8 @@ float3 BackgroundDisplaySample(float2 uv)
 
 float3 BloomExtract(float2 uv)
 {
-    float3 sampleColor = SceneSample(saturate(uv));
+    // The bloom kernel crosses silhouettes. Keep all its taps branch-free.
+    float3 sampleColor = SceneSample(saturate(uv), false);
     float luminance = Luminance(sampleColor);
     /* A soft knee keeps ordinary ship paint out of bloom while allowing
        engines, weapon FX, suns and bright sky regions to spread. */
@@ -2633,15 +2645,16 @@ float4 PresentPS(VertexOutput input) : SV_Target
         : SourceFrame.Sample(SourceSampler, input.texcoord);
     if (SceneCompositeEnabled != 0)
     {
-        float4 world = WorldFrame.Sample(SourceSampler, input.texcoord);
-        // Native alpha records foreground coverage, not a visible UI change.
-        // Treating an alpha-only change as UI punched rectangular holes in
-        // the complete scene/cloud composite. Preserve actual UI by RGB.
-        float3 difference = abs(source.rgb - world.rgb);
-        float largestDifference = max(max(difference.r, difference.g), difference.b);
-        /* The prepass deliberately renders every scene pixel. The final pass
-           preserves pixels changed after the world snapshot as native UI. */
-        if (ScenePrepass != 0 || largestDifference <= (1.5 / 255.0))
+        // The HUD-less prepass always processes the scene. Only the final
+        // pass needs an RGB comparison to keep pixels drawn by the native UI.
+        bool scenePixel = true;
+        if (ScenePrepass == 0)
+        {
+            float3 world = WorldFrame.Sample(SourceSampler, input.texcoord).rgb;
+            float3 difference = abs(source.rgb - world);
+            scenePixel = max(max(difference.r, difference.g), difference.b) <= (1.5 / 255.0);
+        }
+        if (scenePixel)
         {
             /* Streamline resources use native D3D top-down texture
                orientation. The presenter's TEXCOORD convention is inverted
@@ -3437,6 +3450,94 @@ return {};
 #endif
 }
 
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+struct Dx12MemoryLogState
+{
+    std::chrono::steady_clock::time_point lastHitchSample;
+    UINT64 localPeak = 0;
+    UINT64 nonLocalPeak = 0;
+};
+Dx12MemoryLogState dx12MemoryLog;
+
+void sampleDx12Memory(const char *reason, UINT64 frameId, double hitchMs = 0.0)
+{
+    if (!presenter.adapter || hwDiagnosticsDisabled()) return;
+    if (hitchMs > 0.0)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        // The ordinary hitch log still records every hitch. Bound the more
+        // expensive memory sample when a sequence of frames is already slow.
+        if (now - dx12MemoryLog.lastHitchSample < std::chrono::milliseconds(250)) return;
+        dx12MemoryLog.lastHitchSample = now;
+    }
+
+    ComPtr<IDXGIAdapter3> adapter;
+    DXGI_QUERY_VIDEO_MEMORY_INFO local = {}, nonLocal = {};
+    const bool budgetSupported = SUCCEEDED(presenter.adapter.As(&adapter));
+    const bool localValid = budgetSupported && SUCCEEDED(
+        adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local));
+    const bool nonLocalValid = budgetSupported && SUCCEEDED(
+        adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonLocal));
+
+    const auto formatSegment = [](char (&output)[224], bool valid,
+        const DXGI_QUERY_VIDEO_MEMORY_INFO &memory, UINT64 &peak)
+    {
+        if (!valid)
+        {
+            std::snprintf(output, sizeof(output), "unavailable");
+            return;
+        }
+        peak = std::max(peak, memory.CurrentUsage);
+        std::snprintf(output, sizeof(output),
+            "used=%llu budget=%llu headroom=%llu peakSampled=%llu reserved=%llu availableToReserve=%llu",
+            memory.CurrentUsage, memory.Budget,
+            memory.Budget > memory.CurrentUsage ? memory.Budget - memory.CurrentUsage : 0,
+            peak, memory.CurrentReservation, memory.AvailableForReservation);
+    };
+    char localText[224], nonLocalText[224];
+    formatSegment(localText, localValid, local, dx12MemoryLog.localPeak);
+    formatSegment(nonLocalText, nonLocalValid, nonLocal, dx12MemoryLog.nonLocalPeak);
+
+    const auto ray = hwmodern::raytracingCacheStats();
+    const auto rayMemory = hwmodern::raytracingMemoryStats();
+    unsigned long long rasterTextureCopies = 0, rasterTextureStaging = 0;
+    unsigned long long rasterGeometryCharge = 0, rasterGeometryStaging = 0;
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+    const auto raster = hwlegacyd3d12::cacheStats();
+    const auto rasterMemory = hwlegacyd3d12::memoryStats();
+    rasterTextureCopies = rasterMemory.textureCopiedBytes;
+    rasterTextureStaging = rasterMemory.textureStagingCapacityBytes;
+    rasterGeometryCharge = raster.cacheChargeBytes;
+    rasterGeometryStaging = rasterMemory.geometryStagingBytes;
+#endif
+    // Bytes are machine-readable. The renderer counters explain parts of the
+    // DXGI total and can overlap one another (e.g. geometry charge and staging).
+    HW_DIAG_FPRINTF(stderr,
+        "[DX12Memory] frame=%llu reason=%s hitchMs=%.2f mission=%d world=%d "
+        "warmup=%d output=%ux%u aa=%d fg=%d local={%s} nonLocal={%s} "
+        "rayResident=%llu rayRequired=%llu rayStaging=%llu rayMipRetiring=%llu "
+        "rayVariantRetiring=%llu rayUploadCountTotal=%llu rayEvictionsTotal=%llu "
+        "rayUploadStagingTotal=%llu rayUploadCpuMsTotal=%.3f "
+        "preparedReadTotal=%llu preparedWrittenTotal=%llu rasterTextureStaging=%llu "
+        "rasterGeometryCharge=%llu rasterGeometryStaging=%llu\n",
+        frameId, reason, hitchMs, presenter.godRayMapIdentity,
+        presenter.worldFrameCaptured ? 1 : 0, sceneWarmupMode, presenter.width,
+        presenter.height, requestedAntiAliasingMode, requestedFrameGenerationMode,
+        localText, nonLocalText, ray.residentBytes, rayMemory.requiredBytes,
+        rayMemory.materialStagingBytes, rayMemory.pendingMipRetireBytes,
+        rayMemory.retiredVariantBytes, ray.uploads, ray.evictions,
+        rayMemory.materialUploadedBytes, rayMemory.materialUploadCpuMs,
+        rayMemory.preparedCacheReadBytes, rayMemory.preparedCacheWrittenBytes,
+        rasterTextureStaging, rasterGeometryCharge, rasterGeometryStaging);
+    // Slot counters only describe a submitted frame, not scene boundaries.
+    if (frameId > presenter.frameCount)
+        HW_DIAG_FPRINTF(stderr,
+            "[DX12Transfers] frame=%llu rasterTextureCopyBytes=%llu rayStagingBytes=%llu rayUploadCpuMs=%.3f\n",
+            frameId, rasterTextureCopies, rayMemory.slotMaterialStagingBytes,
+            rayMemory.slotMaterialUploadCpuMs);
+}
+#endif
+
 struct VolumetricDustWakeRecord
 {
     unsigned long long identity = 0;
@@ -4100,7 +4201,7 @@ bool ensureOpenMWCloudNoise()
 void transition(ID3D12GraphicsCommandList *commands, ID3D12Resource *resource,
                 D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
 
-void prepareVolumetricDustFrame(PresenterConstants &constants)
+void prepareVolumetricDustFrame(PresenterConstants &constants,hwmodern::CompositeSceneSnapshot *nativeSnapshot=nullptr)
 {
     constants.godRays = requestedGodRays > 0.0f ? missionGodRayStrength : 0.0f;
     constants.godRaySourceExternal = (constants.godRaySourceExternal & 11u) | missionGodRayTint |
@@ -4120,12 +4221,23 @@ void prepareVolumetricDustFrame(PresenterConstants &constants)
         return;
     }
 
-    D3D12FrameContext &frame = presenter.frames[presenter.activeFrameIndex];
+    D3D12FrameContext nativeFrame;
+    if(nativeSnapshot){
+        nativeSnapshot->volumes.resize(size_t(maximumDustVolumeRecords)*sizeof(GpuDustVolume));
+        nativeSnapshot->lights.resize(maximumVolumetricDustLights*sizeof(GpuDustLight));
+        nativeSnapshot->wakes.resize(maximumVolumetricDustWakes*sizeof(GpuDustWake));
+        nativeSnapshot->tileMasks.resize(dustTileColumns*dustTileRows*dustTileWords);
+        nativeFrame.mappedDustVolumes=reinterpret_cast<GpuDustVolume*>(nativeSnapshot->volumes.data());
+        nativeFrame.mappedDustLights=reinterpret_cast<GpuDustLight*>(nativeSnapshot->lights.data());
+        nativeFrame.mappedDustWakes=reinterpret_cast<GpuDustWake*>(nativeSnapshot->wakes.data());
+        nativeFrame.mappedDustTiles=nativeSnapshot->tileMasks.data();
+    }
+    D3D12FrameContext &frame = nativeSnapshot?nativeFrame:presenter.frames[presenter.activeFrameIndex];
     if (frame.mappedDustVolumes == nullptr || frame.mappedDustLights == nullptr)
     {
         return;
     }
-    if (!ensureOpenMWCloudNoise()) return;
+    if (!nativeSnapshot && !ensureOpenMWCloudNoise()) return;
 
     const float cameraX = presenter.dustCameraPosition[0];
     const float cameraY = presenter.dustCameraPosition[1];
@@ -5242,6 +5354,9 @@ void releasePresenter()
     presenter.raytracingDevice.Reset();
     presenter.device.Reset();
     presenter.adapter.Reset();
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    dx12MemoryLog = {};
+#endif
     presenter.factory.Reset();
     if (presenter.fenceEvent != nullptr)
     {
@@ -6630,6 +6745,44 @@ void transition(ID3D12GraphicsCommandList *commands, ID3D12Resource *resource,
 }
 }
 
+static int requestedGraphicsApi=HW_MODERN_API_DIRECTX12;
+extern "C" void hwModernGraphicsSetGraphicsApi(int api)
+{
+    requestedGraphicsApi=api>=HW_MODERN_API_DIRECTX12&&api<=HW_MODERN_API_DIRECTX11?api:HW_MODERN_API_DIRECTX12;
+    int count=0;auto arguments=CommandLineToArgvW(GetCommandLineW(),&count);
+    for(int i=1;arguments&&i<count;++i){const auto flag=arguments[i];
+        if(!_wcsicmp(flag,L"/vulkan")||!_wcsicmp(flag,L"-vulkan"))requestedGraphicsApi=HW_MODERN_API_VULKAN;
+        else if(!_wcsicmp(flag,L"/dx12")||!_wcsicmp(flag,L"-dx12"))requestedGraphicsApi=HW_MODERN_API_DIRECTX12;
+        else if(!_wcsicmp(flag,L"/dx11")||!_wcsicmp(flag,L"-dx11"))requestedGraphicsApi=HW_MODERN_API_DIRECTX11;
+    }
+    if(arguments)LocalFree(arguments);
+}
+extern "C" int hwModernGraphicsGetGraphicsApi(void) {return requestedGraphicsApi;}
+#if defined(HW_ENABLE_VULKAN)
+static void reportNativeGraphicsFailure() {
+    const std::string message=std::string("Vulkan stopped rendering: ")+hwvulkan::lastError()+"\n\nThe game cannot continue displaying this scene. Please restart OpenHW.";
+    MessageBoxA(nullptr,message.c_str(),"OpenHW graphics error",MB_OK|MB_ICONERROR);
+    SDL_Event event={};event.type=SDL_QUIT;SDL_PushEvent(&event);
+}
+#endif
+extern "C" int hwModernGraphicsRequestFrameCapture(HWModernFrameCapture callback,void *user) {
+#if defined(HW_ENABLE_VULKAN)
+    return hwvulkan::active()&&hwvulkan::requestFrameCapture(callback,user);
+#else
+    return 0;
+#endif
+}
+static bool vulkanRequested() {return requestedGraphicsApi==HW_MODERN_API_VULKAN;}
+
+extern "C" int hwModernGraphicsIsVulkan(void)
+{
+#ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+    return hwvulkan::active()?1:0;
+#else
+    return 0;
+#endif
+}
+
 extern "C" int hwModernGraphicsQueryCapabilities(
     HWModernGraphicsCapabilities *capabilities)
 {
@@ -6638,6 +6791,14 @@ extern "C" int hwModernGraphicsQueryCapabilities(
         return 0;
     }
     std::memset(capabilities, 0, sizeof(*capabilities));
+    if(vulkanRequested()){
+#ifdef HW_ENABLE_VULKAN
+        return hwvulkan::queryCapabilities(*capabilities)?1:0;
+#else
+        capabilities->graphicsApi=HW_MODERN_API_VULKAN;return 0;
+#endif
+    }
+    capabilities->graphicsApi=requestedGraphicsApi;
     ComPtr<IDXGIFactory6> factory;
     if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory))))
     {
@@ -6694,8 +6855,7 @@ extern "C" void hwModernGraphicsLogCapabilities(void)
     HWModernGraphicsCapabilities capabilities = {};
     if (!hwModernGraphicsQueryCapabilities(&capabilities))
     {
-        HW_DIAG_FPRINTF(stderr, "[ModernGraphics] No hardware D3D12 adapter is "
-                             "available.\n");
+        HW_DIAG_FPRINTF(stderr, "[ModernGraphics] The selected graphics API is unavailable.\n");
         return;
     }
     const unsigned long long videoMemoryMiB =
@@ -6708,6 +6868,11 @@ extern "C" void hwModernGraphicsLogCapabilities(void)
                  "[ModernGraphics] GPU: %s (vendor %04x, device %04x, %llu MiB VRAM)\n",
                  capabilities.adapterName, capabilities.vendorId,
                  capabilities.deviceId, videoMemoryMiB);
+    if(capabilities.graphicsApi==HW_MODERN_API_VULKAN){
+        HW_DIAG_FPRINTF(stderr,"[ModernGraphics] Native Vulkan %u.%u.%u; native ray tracing %s.\n",
+            capabilities.vulkanApiVersion>>22u,(capabilities.vulkanApiVersion>>12u)&0x3ffu,capabilities.vulkanApiVersion&0xfffu,
+            capabilities.raytracingTier!=HW_MODERN_RAYTRACING_UNAVAILABLE?"available":"unavailable");return;
+    }
     HW_DIAG_FPRINTF(stderr,
                  "[ModernGraphics] D3D12 feature level %u_%u; DXR tier %s; "
                  "VRS tier %u%s.\n",
@@ -6722,17 +6887,21 @@ extern "C" int hwModernGraphicsInitialize(void *nativeWindow,
                                             unsigned int width,
                                             unsigned int height)
 {
-    hwmodern::dlaaEarlyInitialize();
     hwModernGraphicsShutdown();
+    if(vulkanRequested()) {
+#ifdef HW_ENABLE_VULKAN
+        const bool initialized=hwvulkan::initialize(nativeWindow,width,height);
+        if(initialized)hwvulkan::setRasterMaterialReader(hwmodern::raySceneReadRasterMaterial);
+        hwmodern::raySceneUseNativeBackend(initialized);
+        return initialized?1:0;
+#else
+        HW_DIAG_FPRINTF(stderr,"[Vulkan] This build does not include native Vulkan.\n");
+        return 0;
+#endif
+    }
+    hwmodern::dlaaEarlyInitialize();
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    int argumentCount=0;
-    LPWSTR *arguments=CommandLineToArgvW(GetCommandLineW(),&argumentCount);
-    bool requestDX11=false;
-    for(int i=1;arguments && i<argumentCount;++i)
-        if(_wcsicmp(arguments[i],L"/dx11")==0 || _wcsicmp(arguments[i],L"-dx11")==0)
-            requestDX11=true;
-    if(arguments)LocalFree(arguments);
-    if(requestDX11)return hwlegacyd3d11::initialize(nativeWindow,width,height)?1:0;
+    if(requestedGraphicsApi==HW_MODERN_API_DIRECTX11)return hwlegacyd3d11::initialize(nativeWindow,width,height)?1:0;
 #endif
     presenter.window = static_cast<HWND>(nativeWindow);
     if (presenter.window == nullptr)
@@ -7094,6 +7263,19 @@ extern "C" void hwModernGraphicsBeginFrame(unsigned int width,
     }
     timedDynamicLightEmitters.resize(retainedCount);
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){
+        hwmodern::raytracingBeginFrame();
+        hwlegacyd3d12::setFrameGenerationGuidesEnabled(raytracingRequested,
+            requestedFrameGenerationMode!=HW_MODERN_FRAME_GENERATION_OFF);
+        hwvulkan::beginFrame(width,height);
+        if(!hwvulkan::active())reportNativeGraphicsFailure();
+        presenter.width=width;presenter.height=height;presenter.dustScreenWidth=(width+3)/4;presenter.dustScreenHeight=(height+3)/4;
+        presenter.frameOpen=hwvulkan::frameOpen();presenter.frameCaptured=false;presenter.worldFrameCaptured=false;presenter.backgroundFrameCaptured=false;presenter.occluderFrameCaptured=false;presenter.nativeRasterDepthSampleReady=false;
+        presenter.dustCameraValid=false;presenter.dustCameraExplicitThisFrame=false;presenter.godRaySourceExternalThisFrame=false;
+        return;
+    }
+#endif
     if(hwlegacyd3d11::active()){hwlegacyd3d11::beginFrame(width,height);return;}
 #endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -7431,7 +7613,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLBackground(
     if(hwlegacyd3d11::active())return 1;
 #endif
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen)
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) || !presenter.frameOpen)
     {
         return 0;
     }
@@ -7447,7 +7629,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLBackground(
         presenter.dustCameraExplicitThisFrame = false;
     }
 #if defined(HW_ENABLE_D3D12_BACKEND)
-    if (!hwmodern::raytracingInitialized() &&
+    if (!hwmodern::raytracingInitialized() && !hwvulkan::active() &&
         !requestedLensFlares && requestedGodRays <= 0.0001f && requestedBloom <= 0.0001f &&
         (volumetricDustVolumes.empty() && harvestableNebulaVolumes.empty() && harvestableDustVolumes.empty() && particleFieldVolumes.empty()))
     {
@@ -7473,7 +7655,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLBackground(
     presenter.backgroundFrameCaptured = true;
     return 1;
 #else
-    if (!presenter.active || !presenter.visiblePresenter ||
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) ||
         !presenter.frameOpen)
     {
         return 0;
@@ -7492,7 +7674,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLBackground(
 #if defined(HW_ENABLE_D3D12_BACKEND)
     /* The environment frame is consumed by DXR, post-FX and the volumetric
        media pass.  Avoid the synchronous readback only when none needs it. */
-    if (!hwmodern::raytracingInitialized() &&
+    if (!hwmodern::raytracingInitialized() && !hwvulkan::active() &&
         !requestedLensFlares && requestedGodRays <= 0.0001f && requestedBloom <= 0.0001f &&
         (volumetricDustVolumes.empty() && harvestableNebulaVolumes.empty() && harvestableDustVolumes.empty() && particleFieldVolumes.empty()))
     {
@@ -7567,7 +7749,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLOccluders(void)
     if(hwlegacyd3d11::active())return 1;
 #endif
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen ||
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) || !presenter.frameOpen ||
         requestedGodRays <= 0.0001f)
     {
         return 0;
@@ -7576,7 +7758,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLOccluders(void)
     presenter.occluderFrameCaptured = true;
     return 1;
 #else
-    if (!presenter.active || !presenter.visiblePresenter ||
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) ||
         !presenter.frameOpen || requestedGodRays <= 0.0001f)
     {
         return 0;
@@ -7619,12 +7801,12 @@ extern "C" int hwModernGraphicsCaptureOpenGLWorld(void)
     if(hwlegacyd3d11::active())return 1;
 #endif
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen)
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) || !presenter.frameOpen)
     {
         return 0;
     }
 #if defined(HW_ENABLE_D3D12_BACKEND)
-    const bool dxrNeedsWorld = hwmodern::raytracingInitialized();
+    const bool dxrNeedsWorld = hwmodern::raytracingInitialized() || hwvulkan::active();
 #else
     const bool dxrNeedsWorld = false;
 #endif
@@ -7642,13 +7824,13 @@ extern "C" int hwModernGraphicsCaptureOpenGLWorld(void)
     presenter.worldFrameCaptured = true;
     return 1;
 #else
-    if (!presenter.active || !presenter.visiblePresenter ||
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) ||
         !presenter.frameOpen)
     {
         return 0;
     }
 #if defined(HW_ENABLE_D3D12_BACKEND)
-    const bool dxrNeedsWorld = hwmodern::raytracingInitialized();
+    const bool dxrNeedsWorld = hwmodern::raytracingInitialized() || hwvulkan::active();
 #else
     const bool dxrNeedsWorld = false;
 #endif
@@ -7707,7 +7889,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLFrame(void)
     if(hwlegacyd3d11::active())return 1;
 #endif
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen)
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) || !presenter.frameOpen)
     {
         return 0;
     }
@@ -7715,7 +7897,7 @@ extern "C" int hwModernGraphicsCaptureOpenGLFrame(void)
     presenter.frameCaptured = true;
     return 1;
 #else
-    if (!presenter.active || !presenter.visiblePresenter ||
+    if ((!presenter.active && !hwvulkan::active()) || (!presenter.visiblePresenter && !hwvulkan::active()) ||
         !presenter.frameOpen)
     {
         return 0;
@@ -7763,7 +7945,8 @@ extern "C" int hwModernGraphicsRenderMissionSkyPair(
     unsigned int textureName, unsigned int north, unsigned int south, float fade)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if (hwlegacyd3d11::active()) return hwglRecordMissionSkyPair(textureName, north, south, fade);
+    if(hwvulkan::active()){hwmodern::raytracingSetEnvironmentMode(true,fade);return hwglRecordMissionSkyPair(textureName,north,south,fade);}
+    if(hwlegacyd3d11::active())return hwglRecordMissionSkyPair(textureName,north,south,fade);
     if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen)
         return 0;
     const int recorded =
@@ -7802,7 +7985,7 @@ extern "C" int hwModernGraphicsRenderBackgroundMesh(unsigned int program, const 
     const float *objectToWorld, unsigned int flags, float atmosphereExpansion)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if(hwlegacyd3d11::active())return hwglRecordBackgroundMesh(program,textures,vertices,count,parameters,objectToWorld,flags,atmosphereExpansion);
+    if(hwlegacyd3d11::active()||hwvulkan::active())return hwglRecordBackgroundMesh(program,textures,vertices,count,parameters,objectToWorld,flags,atmosphereExpansion);
     if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen) return 0;
     return hwglRecordBackgroundMesh(program,textures,vertices,count,parameters,objectToWorld,flags,atmosphereExpansion);
 #else
@@ -7815,7 +7998,7 @@ extern "C" int hwModernGraphicsRenderBackgroundStars(unsigned int texture,
     const float *stars, unsigned int count, float fade)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if(hwlegacyd3d11::active())return hwglRecordBackgroundStars(texture,stars,count,fade);
+    if(hwlegacyd3d11::active()||hwvulkan::active())return hwglRecordBackgroundStars(texture,stars,count,fade);
     if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen) return 0;
     return hwglRecordBackgroundStars(texture, stars, count, fade);
 #else
@@ -7828,7 +8011,7 @@ extern "C" int hwModernGraphicsRenderBackgroundFlares(unsigned int texture,
     const float *records, unsigned int count, float fade)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
-    if(hwlegacyd3d11::active())return hwglRecordBackgroundFlares(texture,records,count,fade);
+    if(hwlegacyd3d11::active()||hwvulkan::active())return hwglRecordBackgroundFlares(texture,records,count,fade);
     if (!presenter.active || !presenter.visiblePresenter || !presenter.frameOpen) return 0;
     return hwglRecordBackgroundFlares(texture,records,count,fade);
 #else
@@ -7840,6 +8023,12 @@ extern "C" int hwModernGraphicsFlushOpenGLFrame(unsigned int width,
                                                    unsigned int height)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){
+        if(!hwvulkan::frameOpen()) {hwvulkan::beginFrame(width,height);hwvulkan::present();}
+        return 1;
+    }
+#endif
     if(hwlegacyd3d11::active()){
         if(!hwlegacyd3d11::frameOpen()) {hwlegacyd3d11::beginFrame(width,height);hwlegacyd3d11::present();}
         return 1;
@@ -8381,6 +8570,10 @@ extern "C" void hwModernGraphicsSetSceneWarmup(int mode)
     sceneWarmupMode = mode;
     sceneWarmupPending = false;
     sceneWarmupSkyRetry = mode != HW_SCENE_WARMUP_OFF;
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    if (mode == HW_SCENE_WARMUP_PRIMARY && presenter.active)
+        sampleDx12Memory("mission-warmup-start", presenter.frameCount);
+#endif
     if (!finish || !presenter.active || !waitForSubmittedWork()) return;
 #if defined(HW_ENABLE_D3D12_BACKEND)
     hwmodern::raytracingReleaseCompletedStaging();
@@ -8388,6 +8581,9 @@ extern "C" void hwModernGraphicsSetSceneWarmup(int mode)
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
     for (unsigned int slot = 0; slot < frameBufferCount; ++slot)
         hwlegacyd3d12::releaseFrameResources(slot);
+#endif
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    sampleDx12Memory("mission-warmup-complete", presenter.frameCount);
 #endif
 }
 
@@ -8399,6 +8595,60 @@ extern "C" int hwModernGraphicsSceneWarmupPending(void)
 extern "C" void hwModernGraphicsEndFrame(void)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){
+        hwModernGraphicsWaitAudioWork();
+        hwvulkan::setSun(dustMissionSunValid,dustMissionSunDirection,dustMissionSunColor,
+            dustMissionAmbientColor,requestedPrimarySunStrength,requestedSkyAmbientStrength);
+        hwvulkan::setFrameLighting(mapLightEmitters.data(),static_cast<unsigned>(mapLightEmitters.size()),
+            missionAuthoringLightEmitters.data(),static_cast<unsigned>(missionAuthoringLightEmitters.size()),
+            dynamicLightEmitters.data(),static_cast<unsigned>(dynamicLightEmitters.size()),missionAuthoringReplacesMapLightsForDust,
+            requestedEnvironmentStrength,requestedAuthoredLightStrength,requestedSurfaceReflectivity,
+            requestedSurfaceRoughness,requestedLightingExposure,requestedFxLightingStrength,requestedShadowStrength);
+        static hwmodern::CompositeSceneSnapshot composite;
+        composite.width=presenter.width;composite.height=presenter.height;composite.antiAliasing=requestedAntiAliasingMode;composite.frameGeneration=requestedFrameGenerationMode;composite.worldCache=dustWorldCacheRequested();
+        composite.rayReconstruction=requestedRayReconstruction&&((requestedAntiAliasingMode>=HW_MODERN_AA_DLSS_QUALITY&&requestedAntiAliasingMode<=HW_MODERN_AA_DLSS_ULTRA_PERFORMANCE)||requestedAntiAliasingMode==HW_MODERN_AA_AUTO_QUALITY);
+        composite.jitterX=composite.jitterY=0;
+        if(requestedAntiAliasingMode!=HW_MODERN_AA_OFF&&requestedAntiAliasingMode!=HW_MODERN_AA_FXAA)
+            temporalJitter(presenter.frameCount,composite.jitterX,composite.jitterY);
+        hwmodern::raytracingSetJitter(composite.jitterX,composite.jitterY);
+        composite.guideCameraValid=presenter.dustCameraValid;
+        std::copy_n(presenter.dustCameraPosition,3,composite.guideCamera.position);
+        const float *nativeGuideView=hwlegacyd3d12::sceneView();
+        for(unsigned axis=0;axis<3;++axis){composite.guideCamera.right[axis]=nativeGuideView[axis*4];composite.guideCamera.up[axis]=nativeGuideView[axis*4+1];composite.guideCamera.forward[axis]=-nativeGuideView[axis*4+2];}
+        composite.guideCamera.verticalFovRadians=hwmodern::raytracingFieldOfViewDegrees()*.01745329252f;
+        composite.guideCamera.aspect=hwmodern::raytracingAspectRatio();composite.guideCamera.frameId=presenter.frameCount+1;
+        composite.shadowMaximumDistance=requestedShadowMaximumDistance;
+        hwmodern::raytracingSetRayReconstructionEnabled(composite.rayReconstruction&&hwvulkan::rayReconstructionSupported());
+        PresenterConstants constants={};constants.antiAliasingMode=requestedAntiAliasingMode==HW_MODERN_AA_OFF?0u:2u;
+        constants.sceneCompositeEnabled=presenter.worldFrameCaptured?1u:0u;constants.frameIndex=unsigned(presenter.frameCount);
+        constants.chromaticAberration=requestedChromaticAberration;constants.motionBlur=requestedMotionBlur;constants.filmGrain=requestedFilmGrain;constants.godRays=requestedGodRays;constants.bloom=requestedBloom;
+        constants.godRayCenter[0]=presenter.godRayCenterX;constants.godRayCenter[1]=presenter.godRayCenterY;constants.outputDither=requestedOutputDitherStrength;
+        std::copy_n(presenter.godRaySourceColor,3,constants.godRaySourceColor);
+        constants.godRaySourceExternal=presenter.godRaySourceExternalThisFrame?(presenter.godRaySourceExternalVisible?1u:0u):(presenter.godRaySourceVisible?1u:0u);
+        if(requestedLensFlares)constants.godRaySourceExternal|=2u;
+        constants.godRaySourceExternal|=8u;presenter.nativeRasterDepthSampleReady=true;
+        constants.displayControls=unsigned(std::lround(requestedDisplayBrightness*1000))|(unsigned(std::lround(requestedDisplayGamma*1000))<<16);
+        prepareVolumetricDustFrame(constants,&composite);std::memcpy(composite.constants.data(),&constants,sizeof(constants));
+        hwvulkan::setCompositeScene(&composite);
+        std::vector<hwmodern::ResolvedSceneLight> rasterLights;
+        hwmodern::resolveRasterSceneLights(hwlegacyd3d12::sceneView(),mapLightEmitters.data(),unsigned(mapLightEmitters.size()),dynamicLightEmitters.data(),unsigned(dynamicLightEmitters.size()),rasterLights);
+        hwvulkan::setRasterLighting(rasterLights,requestedLightingExposure,requestedShadowStrength,requestedShadowReceiverBias,requestedShadowNormalBias,requestedSurfaceReflectivity,requestedEnvironmentStrength);
+        hwmodern::RaySceneSnapshot rays;
+        if(raytracingRequested&&hwvulkan::raytracingSupported()&&hwmodern::raySceneSnapshot(rays,mapLightEmitters.data(),unsigned(mapLightEmitters.size()),dynamicLightEmitters.data(),unsigned(dynamicLightEmitters.size())))
+            hwvulkan::setRayScene(&rays,hwmodern::raySceneReadMaterial);
+        const auto nativeBefore=hwvulkan::presentedFrames();
+        if (hwvulkan::present()){
+            if(hwvulkan::rayFrameSubmitted())hwmodern::raySceneCommitSnapshot(rays);
+            const auto nativeAfter=hwvulkan::presentedFrames();
+            const unsigned shown=nativeAfter>=nativeBefore&&nativeAfter-nativeBefore<1024?unsigned(nativeAfter-nativeBefore):1u;
+            recordPresentedFrame(shown);++presenter.frameCount;
+        }
+        else if(!hwvulkan::active())reportNativeGraphicsFailure();
+        presenter.frameOpen=false;
+        return;
+    }
+#endif
     if(hwlegacyd3d11::active()){
         hwModernGraphicsWaitAudioWork();
         hwlegacyd3d11::setSun(dustMissionSunValid,dustMissionSunDirection,dustMissionSunColor,
@@ -8865,6 +9115,16 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
             streamlineCameraReset = streamlineCameraChangedThisFrame();
         else
             presenter.streamlineCameraHistoryValid = false;
+
+        if (hwmodern::upscalerResolvedBackend() == hwmodern::UpscalerBackend::NvidiaDlss ||
+            frameGenerationFrameProvider == HW_MODERN_FRAME_GENERATION_DLSS_G_2X)
+        {
+            hwmodern::RaytracingCameraView current, previous;
+            if (rayOverlayActive && presenter.worldFrameCaptured)
+                hwmodern::raytracingCameraHistory(current, previous);
+            hwmodern::dlaaSetCameraHistory(current.worldToView, current.verticalFovDegrees, current.aspect,
+                                           previous.worldToView, previous.verticalFovDegrees, previous.aspect);
+        }
         // An exhausted NVIDIA viewport has already selected native fallback.
         // Avoid rebuilding the low-resolution cloud/scene prepass every frame
         // only to discard it. Other backends may activate on first evaluation.
@@ -9305,6 +9565,9 @@ if (benchmark.recording) presenter.cpuFrameDxrRecordMilliseconds+=dxrRecordMilli
     presenter.submittedFenceValue = fenceValue;
     frame.fenceValue = fenceValue;
     frame.submittedFrameId = presenter.frameCount + 1;
+#if defined(HW_ENABLE_D3D12_BACKEND)
+    hwmodern::raytracingRetireMaterialVariantsOnSubmittedSlot();
+#endif
     if (HW_ENABLE_DIAGNOSTICS && presenter.cpuFrameTimerActive)
     {
         double benchmarkIntervalMilliseconds = -1.0;
@@ -9342,6 +9605,8 @@ if (benchmark.recording)
                 frame.submittedFrameId, frameMs, presenter.cpuFrameFenceWaitMilliseconds, cpuRecordStageMs,
                 milliseconds(renderCpuFrame.elapsed[HWRenderCpuRasterReplay]), dxrRecordMilliseconds,
                 milliseconds(postTimes.total), milliseconds(cpuPresentFinished - cpuQueueExecuteFinished));
+        if (presenter.worldFrameCaptured && sceneWarmupMode == HW_SCENE_WARMUP_OFF && frameMs >= 50.0)
+            sampleDx12Memory("hitch", frame.submittedFrameId, frameMs);
 #endif
         presenter.cpuQueueExecuteMilliseconds += milliseconds(
             cpuQueueExecuteFinished - cpuQueueExecuteStarted);
@@ -9371,6 +9636,11 @@ if (benchmark.recording)
         ++presenter.cpuFrameSamples;
         presenter.cpuFrameTimerActive = false;
     }
+// Take the snapshot before the recorder clears its current-frame counters.
+#if HW_ENABLE_DIAGNOSTICS && defined(HW_ENABLE_D3D12_BACKEND)
+    if (frame.submittedFrameId == 1 || frame.submittedFrameId % 120u == 0u)
+        sampleDx12Memory("periodic", frame.submittedFrameId);
+#endif
     ++presenter.frameCount;
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
     hwglEndFrame();
@@ -9545,6 +9815,8 @@ extern "C" void hwModernGraphicsShutdown(void)
     hwModernGraphicsWaitAudioWork();
     rayPreparationWorker.stop();postProcessingWorker.stop();audioEventWorker.stop();
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+    hwmodern::raySceneUseNativeBackend(false);
+    hwvulkan::shutdown();
     hwlegacyd3d11::shutdown();
 #endif
     logTextureLoadMetrics();
@@ -9570,6 +9842,7 @@ extern "C" void hwModernGraphicsShutdown(void)
 extern "C" int hwModernGraphicsIsActive(void)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+    if(hwvulkan::active())return 1;
     if(hwlegacyd3d11::active())return 1;
 #endif
     return presenter.active ? 1 : 0;
@@ -9587,6 +9860,7 @@ extern "C" int hwModernGraphicsIsD3D11(void)
 extern "C" int hwModernGraphicsIsVisiblePresenterActive(void)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+    if(hwvulkan::active())return 1;
     if(hwlegacyd3d11::active())return 1;
 #endif
     return presenter.active && presenter.visiblePresenter ? 1 : 0;
@@ -9595,6 +9869,9 @@ extern "C" int hwModernGraphicsIsVisiblePresenterActive(void)
 extern "C" void hwModernGraphicsSetVSync(int mode)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    hwvulkan::setVSync(mode);
+#endif
     hwlegacyd3d11::setVSync(mode);
 #endif
     presenter.vsyncMode = mode == 0 ? 0 : 1;
@@ -9894,6 +10171,9 @@ extern "C" void hwModernGraphicsSetFrameGenerationMode(int mode)
 
 extern "C" int hwModernGraphicsGetFrameGenerationStatus(void)
 {
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active())return hwvulkan::frameGenerationStatus(requestedFrameGenerationMode);
+#endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
     if (hwmodern::dlaaFrameGenerationDisableFailed() || hwmodern::fsrFrameGenerationDisableFailed()) return 4;
     if (requestedFrameGenerationMode == HW_MODERN_FRAME_GENERATION_OFF) return 0;
@@ -9912,6 +10192,9 @@ extern "C" int hwModernGraphicsGetFrameGenerationStatus(void)
 
 extern "C" const char *hwModernGraphicsGetFrameGenerationReason(void)
 {
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active())return hwvulkan::frameGenerationReason(requestedFrameGenerationMode);
+#endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
     if (hwmodern::dlaaFrameGenerationDisableFailed()) return hwmodern::dlaaFrameGenerationReason();
     if (hwmodern::fsrFrameGenerationDisableFailed()) return hwmodern::fsrFrameGenerationReason();
@@ -9928,8 +10211,18 @@ extern "C" const char *hwModernGraphicsGetFrameGenerationReason(void)
     return "Frame generation requires the D3D12 renderer.";
 #endif
 }
+extern "C" const char *hwModernGraphicsGetActiveUpscalerName(void)
+{
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active())return hwvulkan::reconstructionName();
+#endif
+    return hwmodern::upscalerActive()?hwmodern::upscalerResolvedName():requestedAntiAliasingMode==HW_MODERN_AA_OFF?"OFF":"FXAA";
+}
 extern "C" int hwModernGraphicsIsDlaaActive(void)
 {
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active())return hwvulkan::reconstructionActive()?1:0;
+#endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
     return hwmodern::upscalerActive() && hwmodern::raytracingActive() ? 1 : 0;
 #else
@@ -10025,7 +10318,7 @@ extern "C" void hwModernGraphicsSetOutputDitherStrength(float strength)
 extern "C" void hwModernGraphicsEarlyInitialize(void)
 {
 #if defined(HW_ENABLE_D3D12_BACKEND)
-    hwmodern::dlaaEarlyInitialize();
+    if(!vulkanRequested())hwmodern::dlaaEarlyInitialize();
 #endif
 }
 
@@ -10380,6 +10673,9 @@ extern "C" void hwModernGraphicsRegisterSurfaceTexture(
     const unsigned int *normalRgba, const unsigned int *ormRgba)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){hwvulkan::registerMaterial(materialIdentity,nullptr,width,height,surfaceRgba,emissiveRgba,normalRgba,ormRgba);hwmodern::raytracingRegisterSurfaceTexture(materialIdentity,width,height,surfaceRgba,emissiveRgba,normalRgba,ormRgba,nullptr);return;}
+#endif
     if(hwlegacyd3d11::active()){hwlegacyd3d11::registerMaterial(materialIdentity,nullptr,width,height,surfaceRgba,emissiveRgba,normalRgba,ormRgba);return;}
 #endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -10404,6 +10700,9 @@ extern "C" void hwModernGraphicsRegisterSurfaceTextureNamed(
     const unsigned int *normalRgba, const unsigned int *ormRgba)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){hwvulkan::registerMaterial(materialIdentity,textureKey,width,height,surfaceRgba,emissiveRgba,normalRgba,ormRgba);hwmodern::raytracingRegisterSurfaceTexture(materialIdentity,width,height,surfaceRgba,emissiveRgba,normalRgba,ormRgba,textureKey);return;}
+#endif
     if(hwlegacyd3d11::active()){hwlegacyd3d11::registerMaterial(materialIdentity,textureKey,width,height,surfaceRgba,emissiveRgba,normalRgba,ormRgba);return;}
 #endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -10420,6 +10719,9 @@ extern "C" int hwModernGraphicsTryAliasSurfaceTexture(
     const void *materialIdentity, const char *textureKey)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){const bool raster=hwvulkan::aliasMaterial(materialIdentity,textureKey);const bool rays=hwmodern::raytracingTryAliasSurfaceTexture(materialIdentity,textureKey);return raster&&rays?1:0;}
+#endif
     if(hwlegacyd3d11::active())return hwlegacyd3d11::aliasMaterial(materialIdentity,textureKey)?1:0;
 #endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -10727,6 +11029,9 @@ extern "C" void hwModernGraphicsUnregisterSurfaceTexture(
     const void *materialIdentity)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){hwvulkan::unregisterMaterial(materialIdentity);hwmodern::raytracingUnregisterSurfaceTexture(materialIdentity);return;}
+#endif
     if(hwlegacyd3d11::active()){hwlegacyd3d11::unregisterMaterial(materialIdentity);return;}
 #endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -10741,6 +11046,9 @@ extern "C" void hwModernGraphicsBeginRaytracingScene(
     const float viewMatrix[16])
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){hwvulkan::beginScene(viewMatrix);hwlegacyd3d12::beginScene(viewMatrix);hwmodern::raytracingBeginScene(verticalFieldOfViewDegrees,aspectRatio,viewMatrix);return;}
+#endif
     if(hwlegacyd3d11::active()){hwlegacyd3d11::beginScene(viewMatrix);return;}
 #endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -10759,6 +11067,9 @@ extern "C" void hwModernGraphicsBeginRaytracingScene(
 extern "C" void hwModernGraphicsEndRaytracingScene(void)
 {
 #ifdef HW_ENABLE_D3D12_NATIVE_RASTER
+#ifdef HW_ENABLE_VULKAN
+    if(hwvulkan::active()){hwvulkan::endScene();hwmodern::raytracingEndScene();return;}
+#endif
     if(hwlegacyd3d11::active()){hwlegacyd3d11::endScene();return;}
 #endif
 #if defined(HW_ENABLE_D3D12_BACKEND)
@@ -10890,6 +11201,10 @@ extern "C" void hwModernBenchmarkRequest(void) {}
 extern "C" void hwModernBenchmarkCpuBegin(unsigned int) {}
 extern "C" void hwModernBenchmarkCpuEnd(unsigned int) {}
 extern "C" int hwModernGraphicsIsActive(void) { return 0; }
+extern "C" int hwModernGraphicsIsVulkan(void) { return 0; }
+extern "C" void hwModernGraphicsSetGraphicsApi(int) {}
+extern "C" int hwModernGraphicsGetGraphicsApi(void) { return HW_MODERN_API_DIRECTX12; }
+extern "C" int hwModernGraphicsRequestFrameCapture(HWModernFrameCapture,void *) {return 0;}
 extern "C" int hwModernGraphicsIsD3D11(void) { return 0; }
 extern "C" int hwModernGraphicsIsVisiblePresenterActive(void) { return 0; }
 extern "C" void hwModernGraphicsSetVSync(int) {}
@@ -10909,6 +11224,7 @@ extern "C" void hwModernGraphicsSetFrameGenerationMode(int) {}
 extern "C" int hwModernGraphicsGetFrameGenerationStatus(void) { return 3; }
 extern "C" const char *hwModernGraphicsGetFrameGenerationReason(void) { return "Frame generation requires Windows D3D12."; }
 extern "C" int hwModernGraphicsIsDlaaActive(void) { return 0; }
+extern "C" const char *hwModernGraphicsGetActiveUpscalerName(void) { return "OFF"; }
 extern "C" void hwModernGraphicsSetLensFlaresEnabled(int) {}
 extern "C" void hwModernGraphicsSetPostProcessingSettings(
     float, float, float, float, float) {}

@@ -115,6 +115,7 @@ extern sdword mainWeaponOriginLightRangePercent;
 extern sdword mainWeaponImpactLightIntensityPercent;
 extern sdword mainWeaponImpactLightRangePercent;
 extern sdword mainDlaa;
+extern sdword mainGraphicsApi;
 extern sdword mainFrameGeneration;
 extern sdword mainPathTracingSamples;
 extern sdword mainPathTracingBounces;

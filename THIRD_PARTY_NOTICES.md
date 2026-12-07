@@ -165,6 +165,14 @@ unmodified Three.js package, and no Three.js runtime or demo assets are included
 - Pinned upstream license: https://github.com/Ameobea/three-good-godrays/blob/70ad1c41c78796637064b3bb9246be08e81ee777/LICENSE
 - Adaptation/provenance: `src/ThirdParty/ThreeGoodGodRays/PROVENANCE.md`
 
+## Native Vulkan renderer
+
+The selectable native Vulkan backend uses Vulkan-Headers (Khronos, Apache-2.0 OR MIT), volk (Arseny Kapoulkine and contributors, MIT), and SPIRV-Headers (Khronos, MIT-style license). Exact source revisions are pinned in CMakeLists.txt. Retained licenses are installed under `Licenses/NativeVulkan`.
+
+Native AMD reconstruction and frame generation use the signed FidelityFX SDK 2.4 Vulkan providers and its MIT-licensed WSI host (revision 7539ae8b6568ad29ed78a753404351daf3b5cca7). The host receives lifecycle, synchronization, and presentation-statistics fixes during the build; the signed provider DLLs are distributed unchanged. The SDK license and third-party notices accompany the runtime. NVIDIA Streamline and Intel XeSS use the same licensed vendor runtimes as DirectX, with their native Vulkan entry points.
+
+The installed DirectX Shader Compiler compiles locally owned Remastered background materials to SPIR-V during data import and migration. Its retained license is included beside the native Vulkan dependency notices. Owned background shader sources and generated game assets are not distributed as project source.
+
 ## No endorsement
 
 References to companies, products, and APIs identify compatibility only. This

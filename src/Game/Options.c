@@ -424,6 +424,7 @@ sdword opSaveNoLODVal;
 static sdword opSaveRaytracing;
 static sdword opSaveFxLightingStrengthPercent;
 static sdword opSaveDlaa;
+static sdword opSaveGraphicsApi;
 static sdword opSaveFrameGeneration;
 static sdword opSavePathTracingSamples;
 static sdword opSavePathTracingBounces;
@@ -1539,6 +1540,7 @@ void opRestoreSavedSettings(void)
     mainRaytracing = opSaveRaytracing;
     mainFxLightingStrengthPercent = opSaveFxLightingStrengthPercent;
     mainDlaa = opSaveDlaa;
+    mainGraphicsApi = opSaveGraphicsApi;
     mainFrameGeneration = opSaveFrameGeneration;
     mainPathTracingSamples = opSavePathTracingSamples;
     mainPathTracingBounces = opSavePathTracingBounces;
@@ -1894,6 +1896,7 @@ void opOptionsSaveSettings(void)
     opSaveRaytracing = mainRaytracing;
     opSaveFxLightingStrengthPercent = mainFxLightingStrengthPercent;
     opSaveDlaa = mainDlaa;
+    opSaveGraphicsApi = mainGraphicsApi;
     opSaveFrameGeneration = mainFrameGeneration;
     opSavePathTracingSamples = mainPathTracingSamples;
     opSavePathTracingBounces = mainPathTracingBounces;

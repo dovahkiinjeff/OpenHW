@@ -13,7 +13,8 @@ def refresh(source,original,output,work):
     pyz=ZlibArchiveReader(str(pyz_file),check_pymagic=True)
     modules=('release_full','release_setup','release_content_policy','release_ship_art',
              'release_mission_authoring','release_sky_lighting','portable_convert',
-             'openhw_updater','openhw_launcher','openhw_launcher_ui')
+             'openhw_updater','openhw_launcher','openhw_launcher_ui','launcher_settings',
+             'import_local_assets','translate_remastered_scene','translate_remastered_shaders')
     replacements={name:compile((source/'tools'/f'{name}.py').read_text(encoding='utf-8'),name+'.py','exec') for name in modules}
     rebuilt=io.BytesIO();rebuilt.write(raw[:17]);toc=[]
     for name,(kind,start,size) in pyz.toc.items():

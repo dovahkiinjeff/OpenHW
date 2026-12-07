@@ -27,6 +27,15 @@ struct RasterCacheStats
     unsigned long long uploadedBytes, cacheChargeBytes;
 };
 RasterCacheStats cacheStats();
+#if HW_ENABLE_DIAGNOSTICS
+struct RasterMemoryStats
+{
+    unsigned long long textureCopiedBytes = 0;
+    unsigned long long textureStagingCapacityBytes = 0;
+    unsigned long long geometryStagingBytes = 0;
+};
+RasterMemoryStats memoryStats();
+#endif
 /* Exact native-raster depth used by ships/world geometry. The presenter calls
    prepareDepthForSampling only after raster replay is complete. */
 ID3D12Resource *depthResource();

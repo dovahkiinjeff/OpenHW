@@ -55,8 +55,16 @@ def stage(repo, profile, destination, normal_build=None, diagnostic_build=None, 
     libraries=('SDL2.dll','avcodec-63.dll','avformat-63.dll','avutil-61.dll','swscale-10.dll',
        'DirectXTex.dll','libxess.dll','nvngx_dlss.dll','nvngx_dlssd.dll','nvngx_dlssg.dll',
        'sl.common.dll','sl.interposer.dll','sl.dlss.dll','sl.dlss_d.dll','sl.dlss_g.dll','sl.reflex.dll','sl.pcl.dll',
-       'amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll','amd_fidelityfx_framegeneration_dx12.dll')
+       'amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll','amd_fidelityfx_framegeneration_dx12.dll',
+       'amd_fidelityfx_loader_vk.dll','amd_fidelityfx_upscaler_vk.dll','amd_fidelityfx_framegeneration_vk.dll')
     for name in libraries:shutil.copyfile(diag/name,runtime/name)
+    for relative in ('Development/ShaderCompiler', 'Licenses/NativeVulkan'):
+        if not (normal/relative).is_dir() or not (diag/relative).is_dir():
+            raise ValueError('Both builds must include native Vulkan support: '+relative)
+        for path in (normal/relative).rglob('*'):
+            if path.is_file() and (not (diag/path.relative_to(normal)).is_file() or sha(path)!=sha(diag/path.relative_to(normal))):
+                raise ValueError('Native Vulkan support differs between launch modes: '+str(path.relative_to(normal)))
+        shutil.copytree(normal/relative, runtime/relative, dirs_exist_ok=True)
     agility_files = ('D3D12/D3D12Core.dll', 'D3D12/LICENSE.txt')
     if any((build_dir / name).exists() for build_dir in (normal, diag) for name in agility_files):
         for name in agility_files:

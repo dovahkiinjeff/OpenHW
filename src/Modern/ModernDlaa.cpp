@@ -3,6 +3,8 @@
 
 #if defined(_WIN32)
 
+#include "ModernDlaaCamera.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,8 +27,6 @@ namespace hwmodern
 namespace
 {
 constexpr DXGI_FORMAT dlaaOutputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-constexpr float cameraNearPlane = 0.05f;
-constexpr float cameraFarPlane = 500000.0f;
 
 struct DlaaState
 {
@@ -55,6 +55,7 @@ struct DlaaState
     bool frameGenerationDisableFailed = false;
     bool reflexConfigured = false;
     bool frameOpen = false;
+    bool commonConstantsSubmitted = false;
     bool frameGenerationPrepared = false;
     bool renderSubmitMarked = false;
     bool presentMarked = false;
@@ -70,6 +71,10 @@ struct DlaaState
     unsigned int height = 0;
     unsigned int frameIndex = 0;
     bool forceHistoryReset = true;
+    bool cameraValid = false;
+    bool previousCameraValid = false;
+    dlaacamera::View camera;
+    dlaacamera::View previousCamera;
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12Resource> output;
 };
@@ -111,31 +116,74 @@ void streamlineLog(sl::LogType type, const char *message)
     }
 }
 
-void setIdentity(sl::float4x4 &matrix)
+sl::float4x4 streamlineMatrix(const dlaacamera::Matrix &matrix)
 {
-    matrix.row[0] = { 1.0f, 0.0f, 0.0f, 0.0f };
-    matrix.row[1] = { 0.0f, 1.0f, 0.0f, 0.0f };
-    matrix.row[2] = { 0.0f, 0.0f, 1.0f, 0.0f };
-    matrix.row[3] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    sl::float4x4 result;
+    for (unsigned row = 0; row < 4; ++row)
+    {
+        result.row[row] = {static_cast<float>(matrix[4 * row]),
+                           static_cast<float>(matrix[4 * row + 1]),
+                           static_cast<float>(matrix[4 * row + 2]),
+                           static_cast<float>(matrix[4 * row + 3])};
+    }
+    return result;
 }
 
-void setPerspective(sl::float4x4 &projection, sl::float4x4 &inverse,
-                    float fovRadians, float aspect)
+sl::float3 streamlineCameraVector(const dlaacamera::Matrix &matrix, unsigned row)
 {
-    const float y = 1.0f / std::tan(fovRadians * 0.5f);
-    const float x = y / std::max(aspect, 0.01f);
-    const float c = cameraFarPlane / (cameraFarPlane - cameraNearPlane);
-    const float d = -cameraNearPlane * cameraFarPlane /
-                    (cameraFarPlane - cameraNearPlane);
-    projection.row[0] = { x, 0.0f, 0.0f, 0.0f };
-    projection.row[1] = { 0.0f, y, 0.0f, 0.0f };
-    projection.row[2] = { 0.0f, 0.0f, c, 1.0f };
-    projection.row[3] = { 0.0f, 0.0f, d, 0.0f };
+    return {static_cast<float>(matrix[4 * row]),
+            static_cast<float>(matrix[4 * row + 1]),
+            static_cast<float>(matrix[4 * row + 2])};
+}
 
-    inverse.row[0] = { 1.0f / x, 0.0f, 0.0f, 0.0f };
-    inverse.row[1] = { 0.0f, 1.0f / y, 0.0f, 0.0f };
-    inverse.row[2] = { 0.0f, 0.0f, 0.0f, 1.0f / d };
-    inverse.row[3] = { 0.0f, 0.0f, 1.0f, -c / d };
+sl::Result submitCommonConstants(const sl::FrameToken &frame,
+    unsigned int inputWidth, unsigned int inputHeight, float verticalFovDegrees,
+    float aspect, float jitterX, float jitterY, bool resetHistory)
+{
+    // SR, RR and FG share the same token and viewport. Streamline rejects a
+    // second constants submission if any field differs, even just reset.
+    const bool sharesPresentationFrame = state.frameOpen && state.frameToken == &frame;
+    if (sharesPresentationFrame && state.commonConstantsSubmitted)
+        return sl::Result::eOk;
+
+    dlaacamera::View fallbackCamera;
+    if (!state.cameraValid)
+        dlaacamera::setProjection(fallbackCamera, std::clamp(verticalFovDegrees, 1.0f, 179.0f),
+                                  std::max(aspect, 0.01f));
+    const auto &camera = state.cameraValid ? state.camera : fallbackCamera;
+    const bool reset = resetHistory || !state.previousCameraValid;
+    sl::Constants constants = {};
+    constants.cameraViewToClip = streamlineMatrix(camera.projection);
+    constants.clipToCameraView = streamlineMatrix(camera.inverseProjection);
+    constants.clipToLensClip = streamlineMatrix(dlaacamera::identity());
+    constants.clipToPrevClip = reset ? constants.clipToLensClip :
+        streamlineMatrix(dlaacamera::reproject(camera, state.previousCamera));
+    constants.prevClipToClip = reset ? constants.clipToLensClip :
+        streamlineMatrix(dlaacamera::reproject(state.previousCamera, camera));
+    // DXR moves the sample location in the top-down image. Streamline's
+    // jitter describes the opposite displacement of the projected scene.
+    constants.jitterOffset = {-jitterX, -jitterY};
+    constants.mvecScale = {1.0f / inputWidth, 1.0f / inputHeight};
+    constants.cameraPinholeOffset = {0.0f, 0.0f};
+    constants.cameraPos = streamlineCameraVector(camera.cameraToWorld, 3);
+    constants.cameraUp = streamlineCameraVector(camera.cameraToWorld, 1);
+    constants.cameraRight = streamlineCameraVector(camera.cameraToWorld, 0);
+    constants.cameraFwd = streamlineCameraVector(camera.cameraToWorld, 2);
+    constants.cameraNear = dlaacamera::nearPlane;
+    constants.cameraFar = dlaacamera::farPlane;
+    constants.cameraFOV = camera.fovRadians;
+    constants.cameraAspectRatio = camera.aspect;
+    constants.depthInverted = sl::Boolean::eFalse;
+    constants.cameraMotionIncluded = sl::Boolean::eTrue;
+    constants.motionVectors3D = sl::Boolean::eFalse;
+    constants.reset = reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+    constants.orthographicProjection = sl::Boolean::eFalse;
+    constants.motionVectorsDilated = sl::Boolean::eFalse;
+    constants.motionVectorsJittered = sl::Boolean::eFalse;
+    const auto result = slSetConstants(constants, frame, sl::ViewportHandle(0u));
+    if (sharesPresentationFrame && result == sl::Result::eOk)
+        state.commonConstantsSubmitted = true;
+    return result;
 }
 
 sl::Result frameTokenForEvaluation(sl::FrameToken *&token)
@@ -408,10 +456,23 @@ const char *dlaaFrameGenerationReason(void) { return state.frameGenerationReason
 unsigned long long dlaaFrameGenerationPresentedFrames(void) { return state.fgPresentedFrames; }
 unsigned long long dlaaFrameGenerationApplicationFrames(void) { return state.fgApplicationFrames; }
 
+void dlaaSetCameraHistory(const float currentWorldToView[16],
+    float currentVerticalFovDegrees, float currentAspect,
+    const float previousWorldToView[16], float previousVerticalFovDegrees,
+    float previousAspect)
+{
+    state.cameraValid = dlaacamera::readView(state.camera, currentWorldToView,
+        currentVerticalFovDegrees, currentAspect);
+    state.previousCameraValid = state.cameraValid && dlaacamera::readView(state.previousCamera,
+        previousWorldToView, previousVerticalFovDegrees, previousAspect);
+}
+
 void dlaaFrameGenerationBeginFrame(unsigned long long frameId)
 {
     state.frameOpen = true;
     state.frameToken = nullptr;
+    state.commonConstantsSubmitted = false;
+    state.cameraValid = state.previousCameraValid = false;
     state.presentationFrameIndex = static_cast<unsigned int>(frameId);
     state.frameGenerationPrepared = state.renderSubmitMarked = state.presentMarked = false;
     if (!state.frameGenerationRequested || !state.frameGenerationSupported ||
@@ -482,24 +543,8 @@ bool dlaaFrameGenerationPrepare(ID3D12GraphicsCommandList *commands,
         state.fgWindowPresentedFrames = state.fgWindowApplicationFrames = 0;
         state.frameGenerationActive = false;
     }
-    sl::Constants constants = {};
-    constexpr float degreesToRadians = 0.01745329251994329577f;
-    const float fov = std::max(verticalFieldOfViewDegrees,1.0f) * degreesToRadians;
-    setPerspective(constants.cameraViewToClip,constants.clipToCameraView,fov,
-        static_cast<float>(outputWidth)/outputHeight);
-    setIdentity(constants.clipToLensClip); setIdentity(constants.clipToPrevClip); setIdentity(constants.prevClipToClip);
-    constants.jitterOffset = {jitterX,jitterY};
-    constants.mvecScale = {1.0f/inputWidth,1.0f/inputHeight};
-    constants.cameraPinholeOffset = {0,0}; constants.cameraPos = {0,0,0};
-    constants.cameraUp = {0,1,0}; constants.cameraRight = {1,0,0}; constants.cameraFwd = {0,0,1};
-    constants.cameraNear = cameraNearPlane; constants.cameraFar = cameraFarPlane;
-    constants.cameraFOV = fov; constants.cameraAspectRatio = static_cast<float>(outputWidth)/outputHeight;
-    constants.depthInverted = sl::Boolean::eFalse; constants.cameraMotionIncluded = sl::Boolean::eTrue;
-    constants.motionVectors3D = sl::Boolean::eFalse;
-    constants.reset = resetHistory ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-    constants.orthographicProjection = sl::Boolean::eFalse;
-    constants.motionVectorsDilated = sl::Boolean::eFalse; constants.motionVectorsJittered = sl::Boolean::eFalse;
-    result = slSetConstants(constants,*token,sl::ViewportHandle(0u));
+    result = submitCommonConstants(*token, inputWidth, inputHeight, verticalFieldOfViewDegrees,
+        static_cast<float>(outputWidth) / outputHeight, jitterX, jitterY, resetHistory);
     if (result != sl::Result::eOk) return frameGenerationFailure("FG constants",result);
     sl::Extent inputExtent = {0,0,inputWidth,inputHeight}, outputExtent = {0,0,outputWidth,outputHeight};
     sl::Resource color(sl::ResourceType::eTex2d,hudless,static_cast<unsigned int>(hudlessState));
@@ -569,6 +614,8 @@ void dlaaFrameGenerationPresentEnd(bool presentSucceeded)
         }
     }
     state.frameOpen = false; state.frameToken = nullptr;
+    state.commonConstantsSubmitted = false;
+    state.cameraValid = state.previousCameraValid = false;
     state.frameGenerationPrepared = state.renderSubmitMarked = state.presentMarked = false;
 }
 
@@ -855,36 +902,8 @@ bool dlaaEvaluate(ID3D12GraphicsCommandList *commands,
                                 false, "frame token");
     }
     const sl::ViewportHandle viewport(0u);
-    constexpr float pi = 3.14159265358979323846f;
-    const float fovRadians = std::max(verticalFieldOfViewDegrees, 1.0f) *
-                             (pi / 180.0f);
-    sl::Constants constants = {};
-    setPerspective(constants.cameraViewToClip, constants.clipToCameraView,
-                   fovRadians, aspectRatio);
-    setIdentity(constants.clipToLensClip);
-    setIdentity(constants.clipToPrevClip);
-    setIdentity(constants.prevClipToClip);
-    constants.jitterOffset = { jitterX, jitterY };
-    constants.mvecScale = { 1.0f / static_cast<float>(inputWidth),
-                            1.0f / static_cast<float>(inputHeight) };
-    constants.cameraPinholeOffset = { 0.0f, 0.0f };
-    constants.cameraPos = { 0.0f, 0.0f, 0.0f };
-    constants.cameraUp = { 0.0f, 1.0f, 0.0f };
-    constants.cameraRight = { 1.0f, 0.0f, 0.0f };
-    constants.cameraFwd = { 0.0f, 0.0f, 1.0f };
-    constants.cameraNear = cameraNearPlane;
-    constants.cameraFar = cameraFarPlane;
-    constants.cameraFOV = fovRadians;
-    constants.cameraAspectRatio = aspectRatio;
-    constants.depthInverted = sl::Boolean::eFalse;
-    constants.cameraMotionIncluded = sl::Boolean::eTrue;
-    constants.motionVectors3D = sl::Boolean::eFalse;
-    const bool resetTemporalHistory = resetHistory || state.forceHistoryReset;
-    constants.reset = resetTemporalHistory ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-    constants.orthographicProjection = sl::Boolean::eFalse;
-    constants.motionVectorsDilated = sl::Boolean::eFalse;
-    constants.motionVectorsJittered = sl::Boolean::eFalse;
-    result = slSetConstants(constants, *frame, viewport);
+    result = submitCommonConstants(*frame, inputWidth, inputHeight, verticalFieldOfViewDegrees,
+        aspectRatio, jitterX, jitterY, resetHistory || state.forceHistoryReset);
     if (result != sl::Result::eOk)
     {
         return evaluationFailed(result, false, "constants");
@@ -1023,36 +1042,8 @@ bool dlaaEvaluateRayReconstruction(
                                 true, "frame token");
     }
     const sl::ViewportHandle viewport(0u);
-    constexpr float pi = 3.14159265358979323846f;
-    const float fovRadians = std::max(verticalFieldOfViewDegrees, 1.0f) *
-                             (pi / 180.0f);
-    sl::Constants constants = {};
-    setPerspective(constants.cameraViewToClip, constants.clipToCameraView,
-                   fovRadians, aspectRatio);
-    setIdentity(constants.clipToLensClip);
-    setIdentity(constants.clipToPrevClip);
-    setIdentity(constants.prevClipToClip);
-    constants.jitterOffset = { jitterX, jitterY };
-    constants.mvecScale = { 1.0f / static_cast<float>(inputWidth),
-                            1.0f / static_cast<float>(inputHeight) };
-    constants.cameraPinholeOffset = { 0.0f, 0.0f };
-    constants.cameraPos = { 0.0f, 0.0f, 0.0f };
-    constants.cameraUp = { 0.0f, 1.0f, 0.0f };
-    constants.cameraRight = { 1.0f, 0.0f, 0.0f };
-    constants.cameraFwd = { 0.0f, 0.0f, 1.0f };
-    constants.cameraNear = cameraNearPlane;
-    constants.cameraFar = cameraFarPlane;
-    constants.cameraFOV = fovRadians;
-    constants.cameraAspectRatio = aspectRatio;
-    constants.depthInverted = sl::Boolean::eFalse;
-    constants.cameraMotionIncluded = sl::Boolean::eTrue;
-    constants.motionVectors3D = sl::Boolean::eFalse;
-    const bool resetTemporalHistory = resetHistory || state.forceHistoryReset;
-    constants.reset = resetTemporalHistory ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-    constants.orthographicProjection = sl::Boolean::eFalse;
-    constants.motionVectorsDilated = sl::Boolean::eFalse;
-    constants.motionVectorsJittered = sl::Boolean::eFalse;
-    result = slSetConstants(constants, *frame, viewport);
+    result = submitCommonConstants(*frame, inputWidth, inputHeight, verticalFieldOfViewDegrees,
+        aspectRatio, jitterX, jitterY, resetHistory || state.forceHistoryReset);
     if (result != sl::Result::eOk)
     {
         return evaluationFailed(result, true, "constants");
@@ -1092,8 +1083,10 @@ bool dlaaEvaluateRayReconstruction(
     options.exposureScale = 1.0f;
     options.colorBuffersHDR = sl::Boolean::eTrue;
     options.normalRoughnessMode = sl::DLSSDNormalRoughnessMode::ePacked;
-    setIdentity(options.worldToCameraView);
-    setIdentity(options.cameraViewToWorld);
+    options.worldToCameraView = streamlineMatrix(state.cameraValid ?
+        state.camera.worldToCamera : dlaacamera::identity());
+    options.cameraViewToWorld = streamlineMatrix(state.cameraValid ?
+        state.camera.cameraToWorld : dlaacamera::identity());
     options.alphaUpscalingEnabled = sl::Boolean::eFalse;
     options.dlaaPreset = sl::DLSSDPreset::ePresetE;
     options.qualityPreset = sl::DLSSDPreset::ePresetE;

@@ -221,6 +221,7 @@ sdword mainWeaponOriginLightRangePercent = 100;
 sdword mainWeaponImpactLightIntensityPercent = 100;
 sdword mainWeaponImpactLightRangePercent = 100;
 sdword mainDlaa = HW_MODERN_AA_AUTO_NATIVE;
+sdword mainGraphicsApi = HW_MODERN_API_DIRECTX12;
 sdword mainFrameGeneration = 0;
 sdword mainPathTracingSamples = 1;
 sdword mainPathTracingBounces = 3;
@@ -933,6 +934,7 @@ static bool32 startupNoRendererLog = FALSE;
 static bool32 startupNoDiagnostics = FALSE;
 static bool32 startupBenchmark = HW_ENABLE_DIAGNOSTICS;
 static bool32 startupDX11 = FALSE;
+static bool32 startupVulkan = FALSE;
 extern bool32 rmWeaponFxDiagnosticsEnabled;
 commandoption commandOptions[] =
 {
@@ -940,6 +942,8 @@ commandoption commandOptions[] =
     entryVr("/muzzleFxLog", rmWeaponFxDiagnosticsEnabled, TRUE, " - record targeted Kushan interceptor muzzle-FX diagnostics."),
     entryVr("/benchmark", startupBenchmark, TRUE, " - enable quiet benchmark capture (Ctrl+Shift+F6)."),
     entryVr("/profileSession", startupBenchmark, TRUE, " - enable benchmark captures with full session diagnostics."),
+    entryVr("/vulkan", startupVulkan, TRUE, " - use the native Vulkan renderer for this launch."),
+    entryVr("/dx12", startupDX11, FALSE, " - use DirectX 12 for this launch."),
     entryVr("/dx11", startupDX11, TRUE, " - use the Direct3D 11 compatibility renderer (no path tracing)."),
     entryVr("/noRendererLog", startupNoRendererLog, TRUE, " - suppress routine console/renderer logs; retain crash dumps."),
 #ifdef HW_BUILD_FOR_DEBUGGING
@@ -2549,9 +2553,6 @@ int main (int argc, char* argv[])
         return 0;
     }
     hwWindowsSplashTaskComplete("main.install", "Installed game data checked");
-    hwWindowsSplashTaskBegin("main.runtime", "Loading graphics runtimes and upscaling support");
-    hwModernGraphicsEarlyInitialize();
-    hwWindowsSplashTaskComplete("main.runtime", "Graphics runtimes loaded");
     hwWindowsSplashTaskBegin("main.diagnostics", HW_ENABLE_DIAGNOSTICS ? "Preparing crash reporting" : "Preparing game systems");
     hwWindowsDiagnosticsInstall();
 #if !HW_ENABLE_DIAGNOSTICS
@@ -2652,6 +2653,16 @@ int main (int argc, char* argv[])
     hwWindowsSplashTaskComplete("main.commandline", "Launch options applied");
 #endif
     mainStartupStage("command line processed");
+    mainGraphicsApi = mainGraphicsApi == HW_MODERN_API_VULKAN
+        ? HW_MODERN_API_VULKAN : HW_MODERN_API_DIRECTX12;
+    hwModernGraphicsSetGraphicsApi(mainGraphicsApi);
+#ifdef _WIN32
+    hwWindowsSplashTaskBegin("main.runtime", "Loading graphics runtimes and upscaling support");
+#endif
+    hwModernGraphicsEarlyInitialize();
+#ifdef _WIN32
+    hwWindowsSplashTaskComplete("main.runtime", "Graphics runtimes loaded");
+#endif
 
     if ((!hasSavedOptions || mainDetectDisplayOnFirstBoot) && !selectedRES)
     {

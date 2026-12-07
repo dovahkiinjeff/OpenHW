@@ -83,6 +83,41 @@ option(HW_ENABLE_D3D12_BACKEND "Use the D3D12 DXGI visible presentation bridge" 
 option(HW_ENABLE_D3D12_NATIVE_RASTER "Replace the legacy OpenGL context with the native D3D12 fixed-function compatibility rasterizer" ON)
 option(HW_ENABLE_ASAN "Enable MSVC AddressSanitizer for native crash diagnosis" OFF)
 option(HW_ENABLE_DIAGNOSTICS "Compile engine logging, profiling, captures and crash reports" ON)
+option(HW_ENABLE_VULKAN "Build the selectable native Vulkan renderer" ${WIN32})
+if(HW_ENABLE_VULKAN)
+    if(NOT HW_ENABLE_D3D12_NATIVE_RASTER)
+        message(FATAL_ERROR "Vulkan replay requires the shared native draw recorder")
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(vulkan_headers
+        GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+        GIT_TAG 29f979ee5aa58b7b005f805ea8df7a855c39ff37)
+    FetchContent_Declare(volk
+        GIT_REPOSITORY https://github.com/zeux/volk.git
+        GIT_TAG 59d26900f53c7621a8ba8ab0e3f18d3bd883fa9a)
+    FetchContent_Declare(spirv_headers
+        GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Headers.git
+        GIT_TAG 2a9b6f951c7d6b04b6c21fe1bf3f475b68b84801)
+    set(VOLK_PULL_IN_VULKAN OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(vulkan_headers)
+    FetchContent_MakeAvailable(volk)
+    FetchContent_MakeAvailable(spirv_headers)
+    target_compile_definitions(volk PUBLIC VK_USE_PLATFORM_WIN32_KHR)
+    target_link_libraries(volk PUBLIC Vulkan::Headers)
+    # sl.interposer.lib exports the same vk* names as volk's data variables.
+    # Prefix the loader's data symbols consistently across its C source, the
+    # native renderer and AMD's source host; leave Vulkan ABI/type names intact.
+    file(STRINGS "${volk_SOURCE_DIR}/volk.h" _hw_volk_declarations REGEX "^extern PFN_vk")
+    set(_hw_volk_symbols "#pragma once\n")
+    foreach(_hw_volk_declaration IN LISTS _hw_volk_declarations)
+        string(REGEX MATCH " (vk[A-Za-z0-9_]+)" _hw_volk_match "${_hw_volk_declaration}")
+        if(CMAKE_MATCH_1)
+            string(APPEND _hw_volk_symbols "#define ${CMAKE_MATCH_1} hw_${CMAKE_MATCH_1}\n")
+        endif()
+    endforeach()
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/Vulkan/VulkanDispatchSymbols.h" CONTENT "${_hw_volk_symbols}")
+    target_compile_options(volk PRIVATE "/FI${CMAKE_CURRENT_BINARY_DIR}/generated/Vulkan/VulkanDispatchSymbols.h")
+endif()
 option(HW_ENABLE_LIVE_MAP_AUTHORING "Live map/lighting editors for single-player and local multiplayer only" ON)
 add_compile_definitions(HW_ENABLE_LIVE_MAP_AUTHORING=$<BOOL:${HW_ENABLE_LIVE_MAP_AUTHORING}>)
 add_compile_definitions(HW_ENABLE_DIAGNOSTICS=$<BOOL:${HW_ENABLE_DIAGNOSTICS}>)
@@ -636,13 +671,93 @@ if(WIN32)
         target_include_directories(remastered_scene_smoke PRIVATE "${HW_GENERATED_DIR}/Modern")
         target_compile_features(remastered_scene_smoke PRIVATE cxx_std_17)
         target_compile_definitions(remastered_scene_smoke PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN HW_ENABLE_D3D12_NATIVE_RASTER SDL_MAIN_HANDLED)
-        target_link_libraries(remastered_scene_smoke PRIVATE SDL2::SDL2 d3d11 d3d12 dxgi d3dcompiler hw_startup_progress)
+        target_link_libraries(remastered_scene_smoke PRIVATE SDL2::SDL2 Microsoft::DirectXTex d3d11 d3d12 dxgi d3dcompiler hw_startup_progress)
         add_executable(dx11_renderer_smoke tools/dx11_renderer_smoke.cpp)
         target_include_directories(dx11_renderer_smoke PRIVATE src/Modern)
         target_include_directories(dx11_renderer_smoke PRIVATE "${HW_GENERATED_DIR}/Modern")
         target_compile_features(dx11_renderer_smoke PRIVATE cxx_std_17)
         target_compile_definitions(dx11_renderer_smoke PRIVATE HW_ENABLE_D3D12_NATIVE_RASTER NOMINMAX WIN32_LEAN_AND_MEAN)
         target_link_libraries(dx11_renderer_smoke PRIVATE SDL2::SDL2 Microsoft::DirectXTex d3d11 d3d12 dxgi d3dcompiler hw_gpu_memory hw_startup_progress)
+        if(HW_ENABLE_VULKAN)
+            set(HW_VULKAN_FFX_ROOT "${HW_SOURCE_DIR}/.deps/fidelityfx-vulkan/Kits/FidelityFX" CACHE PATH "FidelityFX SDK with signed Vulkan runtimes")
+            if(NOT EXISTS "${HW_VULKAN_FFX_ROOT}/signedbin/amd_fidelityfx_loader_vk.dll")
+                message(FATAL_ERROR "Native Vulkan FidelityFX SDK is missing; set HW_VULKAN_FFX_ROOT to its Kits/FidelityFX directory")
+            endif()
+            configure_file(cmake/VulkanVendorIncludes.h.in "${HW_GENERATED_DIR}/Vulkan/VulkanVendorIncludes.h" @ONLY)
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            set(_hw_fsr_host "${HW_GENERATED_DIR}/Vulkan/FidelityFXHost")
+            execute_process(COMMAND "${Python3_EXECUTABLE}" "${HW_SOURCE_DIR}/tools/prepare_vulkan_fsr_host.py"
+                "${HW_VULKAN_FFX_ROOT}" "${_hw_fsr_host}" COMMAND_ERROR_IS_FATAL ANY)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tools/prepare_vulkan_fsr_host.py)
+            add_library(hw_vulkan_fsr_host STATIC
+                "${_hw_fsr_host}/FrameInterpolationSwapchainVK.cpp"
+                "${_hw_fsr_host}/FrameInterpolationSwapchainVK_Helpers.cpp"
+                "${_hw_fsr_host}/FrameInterpolationSwapchainVK_UiComposition.cpp"
+                "${_hw_fsr_host}/FrameInterpolationSwapchainVK_DebugPacing.cpp"
+                "${_hw_fsr_host}/FidelityFXHostConversions.cpp"
+                "${HW_VULKAN_FFX_ROOT}/api/internal/ffx_assert.cpp")
+            target_include_directories(hw_vulkan_fsr_host PRIVATE
+                "${HW_SOURCE_DIR}/src/Modern"
+                "${HW_GENERATED_DIR}/Vulkan"
+                "${HW_VULKAN_FFX_ROOT}/framegeneration/fsr3/vk"
+                "${HW_VULKAN_FFX_ROOT}/backend/vk" "${HW_VULKAN_FFX_ROOT}/api/internal")
+            target_compile_features(hw_vulkan_fsr_host PRIVATE cxx_std_17)
+            target_compile_definitions(hw_vulkan_fsr_host PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+            target_compile_options(hw_vulkan_fsr_host PRIVATE /FIVulkanQueueSync.h)
+            target_link_libraries(hw_vulkan_fsr_host PUBLIC volk dwmapi winmm)
+            set(HW_VULKAN_SHADER_HEADER "${HW_GENERATED_DIR}/Vulkan/VulkanShaders.h")
+            add_custom_command(OUTPUT "${HW_VULKAN_SHADER_HEADER}" "${HW_GENERATED_DIR}/Vulkan/VulkanRayShaders.h" "${HW_GENERATED_DIR}/Vulkan/VulkanCompositeShaders.h" "${HW_GENERATED_DIR}/Vulkan/VulkanFullRasterShaders.h" "${HW_GENERATED_DIR}/Vulkan/VulkanBackgroundShaders.h"
+                COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${HW_SOURCE_DIR}/tools/build_vulkan_shaders.ps1"
+                    -Source "${HW_SOURCE_DIR}/src/Modern" -Output "${HW_GENERATED_DIR}/Vulkan" -Compiler "${HW_DXC_EXECUTABLE}"
+                DEPENDS tools/build_vulkan_shaders.ps1 src/Modern/LegacyD3D11Renderer.inc
+                    src/Modern/LegacyD3D12GL.cpp src/Modern/ShipReflection.hlsli src/Modern/ModernRaytracing.hlsl
+                    src/Modern/ModernGraphics.cpp src/Modern/GoodGodRaysShader.h tools/presenter_shader_source.ps1 src/Modern/RasterMissionLightingShader.inc src/Modern/RemasteredSceneD3D12.inc src/Modern/FGEffectGuides.cpp
+                VERBATIM)
+            add_custom_target(hw_vulkan_shaders DEPENDS "${HW_VULKAN_SHADER_HEADER}" "${HW_GENERATED_DIR}/Vulkan/VulkanRayShaders.h" "${HW_GENERATED_DIR}/Vulkan/VulkanCompositeShaders.h" "${HW_GENERATED_DIR}/Vulkan/VulkanFullRasterShaders.h" "${HW_GENERATED_DIR}/Vulkan/VulkanBackgroundShaders.h")
+            target_include_directories(homeworld PRIVATE "${HW_GENERATED_DIR}/Vulkan")
+            target_link_libraries(homeworld PRIVATE SPIRV-Headers::SPIRV-Headers)
+            target_compile_definitions(homeworld PRIVATE HW_ENABLE_VULKAN)
+            target_link_libraries(homeworld PRIVATE volk hw_vulkan_fsr_host)
+            add_dependencies(homeworld hw_vulkan_shaders)
+            add_executable(vulkan_renderer_smoke tools/vulkan_renderer_smoke.cpp)
+            target_link_libraries(vulkan_renderer_smoke PRIVATE SPIRV-Headers::SPIRV-Headers)
+            target_include_directories(vulkan_renderer_smoke PRIVATE src/Modern "${HW_GENERATED_DIR}/Modern" "${HW_GENERATED_DIR}/Vulkan" "${HW_STREAMLINE_INCLUDE_DIR}" "${HW_XESS_ROOT}/include")
+            target_link_libraries(vulkan_renderer_smoke PRIVATE "${HW_STREAMLINE_INTERPOSER_LIBRARY}")
+            target_compile_features(vulkan_renderer_smoke PRIVATE cxx_std_17)
+            target_compile_definitions(vulkan_renderer_smoke PRIVATE HW_ENABLE_D3D12_NATIVE_RASTER HW_ENABLE_VULKAN NOMINMAX WIN32_LEAN_AND_MEAN)
+            target_link_libraries(vulkan_renderer_smoke PRIVATE volk hw_vulkan_fsr_host SDL2::SDL2 Microsoft::DirectXTex d3d11 d3d12 dxgi d3dcompiler hw_gpu_memory hw_startup_progress hw_meshoptimizer)
+            add_dependencies(vulkan_renderer_smoke hw_vulkan_shaders)
+            foreach(_hw_vk_target IN ITEMS homeworld vulkan_renderer_smoke)
+                add_custom_command(TARGET ${_hw_vk_target} POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HW_XESS_ROOT}/bin/libxess.dll" "$<TARGET_FILE_DIR:${_hw_vk_target}>")
+                foreach(_hw_sl_runtime IN ITEMS sl.interposer.dll sl.common.dll sl.dlss.dll nvngx_dlss.dll sl.dlss_d.dll nvngx_dlssd.dll)
+                    add_custom_command(TARGET ${_hw_vk_target} POST_BUILD
+                        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HW_STREAMLINE_RUNTIME_DIR}/${_hw_sl_runtime}" "$<TARGET_FILE_DIR:${_hw_vk_target}>")
+                endforeach()
+                get_filename_component(_hw_dxc_directory "${HW_DXC_EXECUTABLE}" DIRECTORY)
+                find_file(HW_DXC_LICENSE NAMES copyright LICENSE.TXT LICENSE.txt
+                    HINTS "${_hw_dxc_directory}/../../share/directx-dxc" "${_hw_dxc_directory}" "${_hw_dxc_directory}/.."
+                    REQUIRED NO_DEFAULT_PATH)
+                add_custom_command(TARGET ${_hw_vk_target} POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${vulkan_headers_SOURCE_DIR}/LICENSE.md" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan/Vulkan-Headers-LICENSE.md"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${vulkan_headers_SOURCE_DIR}/LICENSES" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan/Vulkan-Headers"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${volk_SOURCE_DIR}/LICENSE.md" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan/volk-LICENSE.md"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${spirv_headers_SOURCE_DIR}/LICENSE" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan/SPIRV-Headers-LICENSE.txt"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HW_VULKAN_FFX_ROOT}/docs/license.md" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan/FidelityFX-LICENSE.md"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HW_VULKAN_FFX_ROOT}/../../3rdpartynotice.md" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan/FidelityFX-ThirdParty.md"
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HW_DXC_LICENSE}" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Licenses/NativeVulkan/DirectXShaderCompiler-LICENSE.txt")
+                foreach(_hw_compiler_file IN ITEMS dxc.exe dxcompiler.dll dxil.dll)
+                    add_custom_command(TARGET ${_hw_vk_target} POST_BUILD
+                        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${_hw_vk_target}>/Development/ShaderCompiler"
+                        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_hw_dxc_directory}/${_hw_compiler_file}" "$<TARGET_FILE_DIR:${_hw_vk_target}>/Development/ShaderCompiler")
+                endforeach()
+                foreach(_hw_vk_runtime IN ITEMS amd_fidelityfx_loader_vk.dll amd_fidelityfx_upscaler_vk.dll amd_fidelityfx_framegeneration_vk.dll)
+                    add_custom_command(TARGET ${_hw_vk_target} POST_BUILD
+                        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HW_VULKAN_FFX_ROOT}/signedbin/${_hw_vk_runtime}" "$<TARGET_FILE_DIR:${_hw_vk_target}>")
+                endforeach()
+            endforeach()
+        endif()
         if(HW_ENABLE_D3D12_NATIVE_RASTER)
             target_link_libraries(remastered_scene_smoke PRIVATE hw_gpu_memory hw_meshoptimizer)
             target_link_libraries(dx11_renderer_smoke PRIVATE hw_meshoptimizer)
@@ -1004,6 +1119,9 @@ if(BUILD_TESTING)
         "${HW_SOURCE_DIR}/src/Game/SaveGameLayoutTestSphere.c")
     get_target_property(_hw_save_includes homeworld INCLUDE_DIRECTORIES)
     get_target_property(_hw_save_defines homeworld COMPILE_DEFINITIONS)
+    # These harnesses exercise the DirectX recorder. Vulkan has its own full
+    # native GPU harness and must not pull its loader/vendor ABI into them.
+    list(REMOVE_ITEM _hw_save_defines HW_ENABLE_VULKAN)
     add_executable(ai_production_tests
         "${HW_SOURCE_DIR}/tests/AIProductionTests.c"
         "${HW_SOURCE_DIR}/src/Game/LinkedList.c")
@@ -1650,7 +1768,7 @@ if(TARGET hw_shader_variants)
                 "${HW_D3D12_AGILITY_RUNTIME_DIR}/LICENSE.txt" "$<TARGET_FILE_DIR:homeworld>/D3D12"
             COMMENT "Staging the optional Direct3D 12 Agility runtime" VERBATIM)
     endif()
-    foreach(target IN ITEMS homeworld renderer_smoke remastered_scene_smoke dx11_renderer_smoke
+    foreach(target IN ITEMS homeworld renderer_smoke remastered_scene_smoke dx11_renderer_smoke vulkan_renderer_smoke
             persistent_raster_tests raster_lighting_gpu_tests fg_effect_guides_tests
             frame_generation_composite_d3d12_tests)
         if(TARGET ${target})

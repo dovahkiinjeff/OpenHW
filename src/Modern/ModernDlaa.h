@@ -12,6 +12,12 @@ namespace hwmodern
 void dlaaEarlyInitialize(void);
 void dlaaSetMode(int mode);
 void dlaaSetRayReconstructionEnabled(bool enabled);
+// Column-major world-to-view matrices from the same frames as DXR motion.
+// A missing previous view starts new temporal history.
+void dlaaSetCameraHistory(const float currentWorldToView[16],
+    float currentVerticalFovDegrees, float currentAspect,
+    const float previousWorldToView[16], float previousVerticalFovDegrees,
+    float previousAspect);
 void dlaaSetFrameGenerationEnabled(bool enabled);
 bool dlaaFrameGenerationAvailable(void);
 bool dlaaFrameGenerationActive(void);

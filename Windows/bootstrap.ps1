@@ -216,6 +216,25 @@ if (-not (Test-Path (Join-Path $FidelityRoot 'bin\amd_fidelityfx_upscaler_dx12.d
 }
 
 $XessRoot = Join-Path $DependencyRoot 'xess'
+$VulkanFidelityRoot = Join-Path $DependencyRoot 'fidelityfx-vulkan'
+$VulkanFidelityCommit = '7539ae8b6568ad29ed78a753404351daf3b5cca7'
+if (-not (Test-Path -LiteralPath (Join-Path $VulkanFidelityRoot '.git'))) {
+    if (Test-Path -LiteralPath $VulkanFidelityRoot) {
+        throw "The native Vulkan SDK folder exists without a Git checkout: $VulkanFidelityRoot. Preserve it and choose a separate dependency folder."
+    }
+    git clone --filter=blob:none --sparse --branch v2.4.0 https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git $VulkanFidelityRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download the native Vulkan FidelityFX SDK.' }
+}
+$VulkanFidelityStatus = git -C $VulkanFidelityRoot status --porcelain
+if ($LASTEXITCODE -ne 0 -or $VulkanFidelityStatus) { throw 'The native Vulkan SDK has local changes; preserve them before updating dependencies.' }
+git -C $VulkanFidelityRoot sparse-checkout set Kits/FidelityFX/api Kits/FidelityFX/backend/vk Kits/FidelityFX/framegeneration Kits/FidelityFX/upscalers/include Kits/FidelityFX/signedbin Kits/FidelityFX/docs
+if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the native Vulkan SDK files.' }
+git -C $VulkanFidelityRoot checkout --detach $VulkanFidelityCommit
+if ($LASTEXITCODE -ne 0) { throw 'Could not select the pinned native Vulkan SDK revision.' }
+$VulkanFidelityActual = git -C $VulkanFidelityRoot rev-parse HEAD
+if ($VulkanFidelityActual -ne $VulkanFidelityCommit) { throw 'The native Vulkan SDK revision did not match.' }
+Write-Host "Native Vulkan FidelityFX=$VulkanFidelityRoot ($VulkanFidelityActual)"
+
 $XessArchive = Join-Path $DependencyRoot 'XeSS_SDK_3.0.2.zip'
 $XessExtract = Join-Path $DependencyRoot '_xess_extract'
 if (-not (Test-Path (Join-Path $XessRoot 'bin\libxess.dll'))) {

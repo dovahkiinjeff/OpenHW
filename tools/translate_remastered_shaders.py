@@ -8,6 +8,12 @@ import argparse
 import ctypes as C
 import json
 import re
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 
@@ -44,6 +50,37 @@ def d3d_compile(source, preprocess=False):
     if status < 0:
         raise ValueError(messages.decode(errors='replace'))
     return result.decode() if preprocess else result
+
+
+def native_program(source, scratch):
+    """Compile the same owned material equations for both native APIs."""
+    candidates = [os.environ.get('HW_DXC_EXECUTABLE'),
+                  Path(sys.executable).parent/'Development/ShaderCompiler/dxc.exe',
+                  Path(sys.executable).parent/'ShaderCompiler/dxc.exe',
+                  Path(__file__).resolve().parent.parent/'Development/ShaderCompiler/dxc.exe',
+                  shutil.which('dxc')]
+    # Frozen Setup/Launcher engines live several directories below the game.
+    # Resolve the installed compiler without relying on the process directory.
+    for anchor in (Path(sys.executable).resolve(), Path(__file__).resolve(), Path(scratch).resolve()):
+        candidates.extend(parent/'Development/ShaderCompiler/dxc.exe' for parent in anchor.parents)
+    compiler = next((Path(p) for p in candidates if p and Path(p).is_file()), None)
+    if compiler is None:
+        raise ValueError('The native shader compiler is missing; repair the OpenHW installation')
+    directx = d3d_compile(source)
+    with tempfile.TemporaryDirectory(prefix='native-shader-', dir=scratch) as temporary:
+        hlsl, spirv = Path(temporary)/'material.hlsl', Path(temporary)/'material.spv'
+        hlsl.write_text(source, encoding='utf-8')
+        result = subprocess.run([str(compiler), '-spirv', '-fspv-target-env=vulkan1.2',
+            '-fvk-use-dx-layout', '-fvk-use-dx-position-w', '-fvk-b-shift', '0', '0', '-fvk-t-shift', '16', '0',
+            '-fvk-s-shift', '32', '0', '-T', 'ps_6_0', '-E', 'BackgroundPS', '-O3',
+            '-Fo', str(spirv), str(hlsl)], capture_output=True, text=True,
+            creationflags=0x08000000 if os.name == 'nt' else 0)
+        if result.returncode:
+            raise ValueError('Native background shader failed: '+result.stdout+result.stderr)
+        vulkan = spirv.read_bytes()
+    if len(vulkan)%4 or vulkan[:4] != b'\x03\x02\x23\x07':
+        raise ValueError('Invalid native Vulkan background shader')
+    return b'RMBC1\0\0\0'+struct.pack('<II', len(directx), len(vulkan))+directx+vulkan
 
 
 SHARED = r'''

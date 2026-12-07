@@ -1109,7 +1109,7 @@ bool32 setupPixelFormat()
                                     (unsigned int)MAIN_WindowWidth,
                                     (unsigned int)MAIN_WindowHeight))
     {
-        HW_DIAG_FPRINTF(stderr, "[ModernGraphics] Native D3D12 raster/presenter initialization failed.\n");
+        HW_DIAG_FPRINTF(stderr, "[ModernGraphics] Selected native renderer initialization failed.\n");
         return FALSE;
     }
     hwModernGraphicsSetVSync(mainVSync);

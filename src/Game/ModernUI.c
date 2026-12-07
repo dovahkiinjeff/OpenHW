@@ -7386,6 +7386,7 @@ static void muiApplyRendererLive(void)
 
 static void muiAdjustDisplay(sdword row, sdword direction)
 {
+    if(row==5){mainGraphicsApi=mainGraphicsApi==HW_MODERN_API_VULKAN?HW_MODERN_API_DIRECTX12:HW_MODERN_API_VULKAN;return;}
     sdword index;
     switch (row)
     {
@@ -7572,6 +7573,10 @@ static void muiDrawButtonRect(const rectangle *rect, const char *label,
 static const char *muiDisplayValue(sdword row, char *buffer, size_t count)
 {
     static const char *modes[] = {"WINDOWED", "BORDERLESS", "EXCLUSIVE"};
+    if(row==5){
+        const char *name=mainGraphicsApi==HW_MODERN_API_VULKAN?"VULKAN":"DIRECTX 12";
+        snprintf(buffer,count,"%s%s",name,hwModernGraphicsGetGraphicsApi()!=mainGraphicsApi?" / RESTART":"");return buffer;
+    }
     switch (row)
     {
         case 0: return modes[muiDisplayMode()];
@@ -7643,6 +7648,12 @@ static const char *muiImageValue(sdword row, char *buffer, size_t count)
             {
                 snprintf(buffer, count, "%s / FXAA", antiAliasing[mode]);
                 return buffer;
+            }
+#endif
+#ifdef HW_ENABLE_D3D12_BACKEND
+            if(hwModernGraphicsIsVulkan()&&mode!=HW_MODERN_AA_OFF&&mode!=HW_MODERN_AA_FXAA){
+                const char *actual=hwModernGraphicsGetActiveUpscalerName();
+                if(strcmp(actual,antiAliasing[mode])){snprintf(buffer,count,"%s / %s",antiAliasing[mode],actual);return buffer;}
             }
 #endif
             return antiAliasing[mode];
@@ -7806,21 +7817,21 @@ static void muiDrawVideo(regionhandle region)
     };
     static const char *subheads[MUI_VIDEO_TAB_COUNT] = {
         "Window behavior, timing and interface density",
-        "Multi-bounce DXR integration and material response",
+        "Native path tracing and material response",
         "Full-scene reconstruction, native UI and final presentation",
         "Optional scene-only finishing controls; interface remains untouched"
     };
     static const char *labels[MUI_VIDEO_TAB_COUNT][MUI_VIDEO_ROW_COUNT] = {
-        {"DISPLAY MODE", "OUTPUT RESOLUTION", "REFRESH RATE", "FRAME LIMIT", "INTERFACE SCALE"},
+        {"DISPLAY MODE", "OUTPUT RESOLUTION", "REFRESH RATE", "FRAME LIMIT", "INTERFACE SCALE", "GRAPHICS API"},
         {"PATH TRACING", "LIGHT BOUNCES", "SAMPLES", "NORMAL MAP STRENGTH", "FX EMISSION"},
         {"ANTI-ALIASING / UPSCALING", "BRIGHTNESS", "EFFECT DENSITY", "EFFECT BUDGET", "FRAME GENERATION", "TEXTURE RESOLUTION", "GAMMA"},
         {"CHROMATIC ABERRATION", "MOTION BLUR", "LUMINANCE FILM GRAIN", "GOD RAYS", "GOD RAY QUALITY", "BLOOM", "LENS FLARES"}
     };
     static const char *descriptions[MUI_VIDEO_TAB_COUNT][MUI_VIDEO_ROW_COUNT] = {
-        {"Default: desktop-matched borderless", "Staged for the next launch", "Exclusive refresh is staged; borderless uses Windows timing", "Zero removes the limiter", "Staged; scales from resolution automatically"},
-        {"DXR scene traversal and accumulated lighting", "1-6 bounces; default 3, higher values cost more GPU time", "New stochastic paths each frame", "LIF-derived micro-surface response", "Weapons, engines, beams, blasts and nav lights"},
+        {"Default: desktop-matched borderless", "Staged for the next launch", "Exclusive refresh is staged; borderless uses Windows timing", "Zero removes the limiter", "Staged; scales from resolution automatically", "DirectX 12 or native Vulkan; restart the game to apply"},
+        {"Native scene traversal and accumulated lighting", "1-6 bounces; default 3, higher values cost more GPU time", "New stochastic paths each frame", "LIF-derived micro-surface response", "Weapons, engines, beams, blasts and nav lights"},
         {"Auto, native TAA, DLAA/DLSS, FSR or XeSS-SR full-scene reconstruction", "Final image brightness; default 30%", "Trails and impact complexity", "Maximum simultaneous effects", "Additional displayed frames; status reflects the active runtime", "Model DDS textures; long-edge limit, Ultra preserves source. Restart required.", "Midtone visibility; 1.00 neutral, higher brightens shadows"},
-        {"Radial RGB lens separation", "DXR motion-vector blur; default off", "Response-controlled midtone grain; protected blacks/highlights", "On/Off; per-mission strength and color in Shift+F12", "Low / Medium / High / Ultra; Medium is the default", "Soft bright-scene glow; 0-400%, default 100%", "Occluded sunlight lens ghosts; independent of god rays"}
+        {"Radial RGB lens separation", "Scene motion-vector blur; default off", "Response-controlled midtone grain; protected blacks/highlights", "On/Off; per-mission strength and color in Shift+F12", "Low / Medium / High / Ultra; Medium is the default", "Soft bright-scene glow; 0-400%, default 100%", "Occluded sunlight lens ghosts; independent of god rays"}
     };
     ModernUILayout layout;
     rectangle marker;
@@ -7884,7 +7895,7 @@ static void muiDrawVideo(regionhandle region)
             layout.content.y0 + uiScaleSize(82), muiMuted,
             subheads[muiVideo.tab], muiBodyFont);
 
-    for (index = 0; index < (muiVideo.tab >= 2 ? MUI_VIDEO_ROW_COUNT : MUI_ROW_COUNT); ++index)
+    for (index = 0; index < (muiVideo.tab >= 2 ? MUI_VIDEO_ROW_COUNT : muiVideo.tab == 0 ? 6 : MUI_ROW_COUNT); ++index)
     {
         bool32 hovered = muiPointIn(&layout.rows[index], mouseX, mouseY);
         adjustable = TRUE;
@@ -7938,7 +7949,7 @@ static void muiDrawVideo(regionhandle region)
         muiText(x, y, muiSignal, "PIPELINE", muiBodyFont);
         muiText(x, y + uiScaleSize(34), muiPaper, "WORLD", muiHeadingFont);
         muiText(x, y + uiScaleSize(62), muiMuted, "Raster color + alpha", muiBodyFont);
-        muiText(x, y + uiScaleSize(92), muiCool, "DXR PATH INTEGRATION", muiBodyFont);
+        muiText(x, y + uiScaleSize(92), muiCool, hwModernGraphicsIsVulkan()?"VULKAN PATH INTEGRATION":"DXR PATH INTEGRATION", muiBodyFont);
         muiText(x, y + uiScaleSize(120), muiMuted, "Depth / motion / emissive", muiBodyFont);
         muiText(x, y + uiScaleSize(150), muiCool, "SCENE AA / UPSCALING", muiBodyFont);
         muiText(x, y + uiScaleSize(178), muiMuted, "Auto, TAA, DLSS/DLAA, FSR or XeSS", muiBodyFont);
@@ -8037,7 +8048,7 @@ static udword muiVideoProcess(regionhandle region, smemsize ID,
     }
 
     direction = (event == RPE_WheelUp) ? 1 : -1;
-    for (index = 0; index < (muiVideo.tab >= 2 ? MUI_VIDEO_ROW_COUNT : MUI_ROW_COUNT); ++index)
+    for (index = 0; index < (muiVideo.tab >= 2 ? MUI_VIDEO_ROW_COUNT : muiVideo.tab == 0 ? 6 : MUI_ROW_COUNT); ++index)
     {
         if (muiPointIn(&layout.rows[index], mouseX, mouseY))
         {

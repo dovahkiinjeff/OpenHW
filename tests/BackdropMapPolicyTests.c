@@ -44,7 +44,9 @@ int main(void)
     hwBackdropMapName(name,sizeof(name),MISSION_CATA_1_HIIGARA);
     CHECK(strcmp(name,"CataclysmMission01.rtxmap")==0);
     CHECK(hwBackdropContext(1,MISSION_CATA_2_OUTSKIRTS,"","Cataclysm/BTG/Mission02.btg")==MISSION_CATA_2_OUTSKIRTS);
-    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_2_OUTSKIRTS,"Cataclysm/BTG/Mission02.btg",0)==0);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_2_OUTSKIRTS,"Cataclysm/BTG/Mission02.btg",0)==MISSION_CATA_2_OUTSKIRTS);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_2_OUTSKIRTS,"BTG/ez02.btg",1)==2);
+    CHECK(hwBackdropCataclysmSkyNumber(MISSION_CATA_2_OUTSKIRTS)==2);
     hwBackdropLightingName(name,sizeof(name),MISSION_CATA_2_OUTSKIRTS);
     CHECK(strcmp(name,"CataclysmMission02.rtxlight")==0);
     hwBackdropMapName(name,sizeof(name),MISSION_CATA_2_OUTSKIRTS);
@@ -57,6 +59,11 @@ int main(void)
     CHECK(hwBackdropRenderAsset(1,MISSION_CATA_3_ECCLESIAM,"Cataclysm/BTG/Mission03.btg",1)==0);
     CHECK(hwBackdropRenderAsset(1,MISSION_CATA_3_ECCLESIAM,"BTG/ez08.btg",1)==8);
     CHECK(hwBackdropRenderAsset(0,MISSION_CATA_3_ECCLESIAM,"Cataclysm/BTG/Mission03.btg",0)==0);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_4_TEL_SECTOR,"Cataclysm/BTG/Mission04.btg",0)==MISSION_CATA_4_TEL_SECTOR);
+    CHECK(hwBackdropRenderAsset(1,MISSION_CATA_4_TEL_SECTOR,"Cataclysm/BTG/NIS02.btg",1)==0);
+    CHECK(hwBackdropCataclysmSkyNumber(MISSION_CATA_4_TEL_SECTOR)==4);
+    CHECK(hwBackdropUsesCataclysmMapLights(MISSION_CATA_4_TEL_SECTOR));
+    CHECK(hwBackdropCataclysmSkyNumber(MISSION_2_OUTSKIRTS_OF_KHARAK_SYSTEM)==0);
     CHECK(hwBackdropRenderAsset(1,MISSION_3_RETURN_TO_KHARAK,"BTG/ez03.btg",0)==3);
     hwBackdropLightingName(name,sizeof(name),MISSION_CATA_3_ECCLESIAM);
     CHECK(strcmp(name,"CataclysmMission03.rtxlight")==0);

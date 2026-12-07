@@ -12,6 +12,7 @@ from openhw_ship_definitions import generate
 from openhw_obig import pack, validate
 
 NATIVE_PRESENTATION_RECIPE=4
+NATIVE_BACKGROUND_RECIPE=1
 
 
 def conversion_steps(state):
@@ -20,6 +21,8 @@ def conversion_steps(state):
     if isinstance(recipe,bool) or not isinstance(recipe,int) or not 0<=recipe<=NATIVE_PRESENTATION_RECIPE:
         raise ValueError('Unsupported setup conversion checkpoint recipe')
     completed=set(state.get('completed',[]))
+    if state.get('native_background_recipe') != NATIVE_BACKGROUND_RECIPE:
+        completed.discard('backgrounds')
     if recipe!=NATIVE_PRESENTATION_RECIPE:
         completed.difference_update(('r1-material','r1-package','r2','p1','p2','native-overlay','generated','subsystems'))
     return completed
@@ -129,7 +132,8 @@ def _convert(root, tools, sky_size=1024):
     def finish(step):
         completed.add(step);temporary=checkpoint.with_suffix('.pending')
         temporary.write_text(json.dumps(dict(completed=sorted(completed),
-            native_presentation_recipe=NATIVE_PRESENTATION_RECIPE),indent=2));os.replace(temporary,checkpoint)
+            native_presentation_recipe=NATIVE_PRESENTATION_RECIPE,
+            native_background_recipe=NATIVE_BACKGROUND_RECIPE),indent=2));os.replace(temporary,checkpoint)
     # Complete classic game content supplies the HW1 simulation/campaign data.
     # Updated archives, when supplied by the Collection, take precedence.
     for archive in (classic, classic_dir/'Update.big'):

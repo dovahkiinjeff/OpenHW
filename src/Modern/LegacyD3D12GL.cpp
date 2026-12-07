@@ -6,6 +6,7 @@
 #include "LegacyD3D12GL.h"
 #include "LegacyD3D12Renderer.h"
 #include "LegacyD3D11Renderer.h"
+#include "ModernVulkan.h"
 #include <d3d11.h>
 #include <cfloat>
 #include "TextureDescriptorSlots.h"
@@ -2803,6 +2804,18 @@ RasterCacheStats cacheStats()
     return {gPersistentUploadBytes,static_cast<unsigned long long>(gPersistentGeometryCharge)};
 }
 
+#if HW_ENABLE_DIAGNOSTICS
+RasterMemoryStats memoryStats()
+{
+    RasterMemoryStats result;
+    result.textureCopiedBytes = gFrameTextureUploadBytes;
+    result.geometryStagingBytes = gPersistentGeometryStagingCharge;
+    for (const auto &upload : r.textureUploads)
+        result.textureStagingCapacityBytes += upload.capacity;
+    return result;
+}
+#endif
+
 #include "RasterMissionEmission.inc"
 #include "RasterMissionLighting.inc"
 #include "ShipRasterBatches.inc"
@@ -3493,6 +3506,7 @@ bool prepareDepthForSampling(ID3D12GraphicsCommandList *list)
 } // namespace hwlegacyd3d12
 
 #include "LegacyD3D11Renderer.inc"
+#include "NativeVulkanRenderer.inc"
 
 extern "C" void hwglForgetImmutableMesh(const void *identity) {
     gImmutableMeshes.erase(identity);
@@ -3515,7 +3529,7 @@ extern "C" void hwglRegisterImmutableMesh(const HWPersistentMeshSource *source) 
     } catch(const std::bad_alloc &) {} // Immediate path remains authoritative.
 }
 extern "C" int hwglCanDrawImmutableMesh(const void *identity) {
-    return !hwlegacyd3d11::active() && gpuFixedFunctionRuntimeEnabled() &&
+    return !hwlegacyd3d11::active() && !hwvulkan::active() && gpuFixedFunctionRuntimeEnabled() &&
         !g.lighting && g.engineGlowExponent<=0 && gImmutableMeshes.count(identity)!=0;
 }
 extern "C" int hwglSetShipHullDraw(int enable)
@@ -3526,7 +3540,7 @@ extern "C" int hwglSetShipHullDraw(int enable)
     }();
     const bool previous = gShipHullDraw;
     gShipHullDraw = enable && batching && gFrameRecording && g.draw.worldScene &&
-                    !hwlegacyd3d11::active() && gpuFixedFunctionRuntimeEnabled();
+                    !hwlegacyd3d11::active() && !hwvulkan::active() && gpuFixedFunctionRuntimeEnabled();
     return previous;
 }
 extern "C" int hwglShipHullDrawActive(void)
@@ -3652,7 +3666,7 @@ static unsigned recordImmutableRun(const HWPersistentMeshSource &source, Immutab
 extern "C" unsigned hwglDrawImmutableMesh(const void *identity, unsigned first,
     unsigned mode, const HWLegacyShadeState *shade)
 {
-    if (hwlegacyd3d11::active() || !gpuFixedFunctionRuntimeEnabled() ||
+    if (hwlegacyd3d11::active() || hwvulkan::active() || !gpuFixedFunctionRuntimeEnabled() ||
         !canRecordImmutableRun(mode, shade))
         return 0;
     auto found = gImmutableMeshes.find(identity);
@@ -3798,14 +3812,27 @@ extern "C" void hwglBeginFrame(unsigned int width, unsigned int height, unsigned
 
 extern "C" unsigned int hwglCreateBackgroundProgram(const void *bytes, size_t size)
 {
-    if (!bytes || size<32 || size>2*1024*1024 || std::memcmp(bytes,"DXBC",4)) return 0;
+    if (!bytes || size<32 || size>2*1024*1024) return 0;
     const auto *source=(const unsigned char*)bytes;
+    std::vector<uint32_t> native;
+    if (!std::memcmp(source,"RMBC1\0\0\0",8))
+    {
+        uint32_t directxSize=0,vulkanSize=0;std::memcpy(&directxSize,source+8,4);std::memcpy(&vulkanSize,source+12,4);
+        if (directxSize<32 || vulkanSize<20 || vulkanSize%4 ||
+            uint64_t(directxSize)+vulkanSize+16!=size) return 0;
+        native.resize(vulkanSize/4);std::memcpy(native.data(),source+16+directxSize,vulkanSize);
+        if (native[0]!=0x07230203u) return 0;
+        source+=16;size=directxSize;
+    }
+    if (std::memcmp(source,"DXBC",4)) return 0;
     for (unsigned int i=1; i<backgroundPrograms.size(); ++i)
         if (backgroundPrograms[i].pixelShader.size()==size &&
-            !std::memcmp(source,backgroundPrograms[i].pixelShader.data(),size)) return i;
+            !std::memcmp(source,backgroundPrograms[i].pixelShader.data(),size) &&
+            backgroundPrograms[i].vulkanShader==native) return i;
     if (backgroundPrograms.size()>=128) return 0;
     BackgroundProgram program;
     program.pixelShader.assign(source,source+size);
+    program.vulkanShader=std::move(native);
     backgroundPrograms.push_back(std::move(program));
     return (unsigned int)backgroundPrograms.size()-1;
 }
@@ -4507,6 +4534,12 @@ extern "C" void hwglGetIntegerv(GLenum pname, GLint *p)
 extern "C" GLenum hwglGetError(void) { GLenum e=g.error;g.error=GL_NO_ERROR;return e; }
 extern "C" const GLubyte *hwglGetString(GLenum name)
 {
+#if defined(HW_ENABLE_VULKAN)
+    if(hwvulkan::active()){
+        if(name==GL_RENDERER)return reinterpret_cast<const GLubyte*>("Native Vulkan renderer");
+        if(name==GL_VERSION)return reinterpret_cast<const GLubyte*>("Vulkan 1.2 native replay");
+    }
+#endif
     static const GLubyte vendor[]="Homeworld Modern";static const GLubyte renderer[]="Native D3D12 fixed-function compatibility rasterizer";static const GLubyte version[]="D3D12 native raster 1.0";static const GLubyte extensions[]="GL_ARB_vertex_buffer_object GL_EXT_compiled_vertex_array GL_EXT_texture_edge_clamp GL_ARB_texture_non_power_of_two GL_ARB_texture_compression_bptc";if(name==GL_VENDOR)return vendor;if(name==GL_RENDERER)return renderer;if(name==GL_VERSION)return version;if(name==GL_EXTENSIONS)return extensions;return reinterpret_cast<const GLubyte*>("");
 }
 

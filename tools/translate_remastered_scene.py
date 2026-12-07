@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 from inspect_remastered_scene import inspect_scene, Reader
 from translate_remastered_background import chunks, light_pools
-from translate_remastered_shaders import translated_shader, d3d_compile
+from translate_remastered_shaders import translated_shader, native_program
 from extract_remastered_big import safe_path
 
 
@@ -163,6 +163,7 @@ def surface_layers(root, material):
 
 
 def translate(light, shaders, output, mission):
+    output.mkdir(parents=True,exist_ok=True)
     data=light.read_bytes(); streams=light_pools(data);info=inspect_scene(data,streams)
     texture_pool,vertex_pool,face_pool=streams
     curves=animation_curves(light.with_suffix('.mad'))
@@ -190,7 +191,7 @@ def translate(light, shaders, output, mission):
             for name,aliases,defaults,flags in surface_layers(shaders,material):
                 if name not in program_index:
                     hlsl,layout=translated_shader(shaders,name)
-                    program_index[name]=len(programs);programs.append((d3d_compile(hlsl),layout))
+                    program_index[name]=len(programs);programs.append((native_program(hlsl,output),layout))
                 program=program_index[name];layout=programs[program][1]
                 params=np.zeros((128,4),'<f4')
                 uniform_defaults=locals_from(text(shaders/'gl_prog'/(name+'.prog')))

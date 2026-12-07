@@ -226,9 +226,17 @@ bool upscalerEvaluate(ID3D12GraphicsCommandList *cmd, ID3D12Resource *color, uns
     } else if (state.backend == UpscalerBackend::IntelXess && state.xess) {
         xess_d3d12_execute_params_t d{}; d.pColorTexture = color; d.pVelocityTexture = motion;
         d.pDepthTexture = depth; d.pResponsivePixelMaskTexture = reactive; d.pOutputTexture = state.output.Get();
-        d.jitterOffsetX = jx; d.jitterOffsetY = -jy; d.exposureScale = 1.0f; d.resetHistory = reset;
+        // XeSS takes projected geometry displacement in texture pixels. DXR
+        // moves the sampling ray, which displaces geometry in the other direction.
+        d.jitterOffsetX = -jx;
+        d.jitterOffsetY = -jy;
+        d.exposureScale = 1.0f;
+        d.resetHistory = reset;
         d.inputWidth = iw; d.inputHeight = ih;
         state.active = xessD3D12Execute(state.xess, cmd, &d) == XESS_RESULT_SUCCESS;
+        if (state.active && !state.outputReadable)
+            HW_DIAG_FPRINTF(stderr, "[DX12 XeSS] input=%ux%u output=%ux%u rayJitter=(%.3f,%.3f) sdkJitter=(%.3f,%.3f)\n",
+                iw, ih, state.width, state.height, jx, jy, d.jitterOffsetX, d.jitterOffsetY);
     }
     if (state.active) { D3D12_RESOURCE_BARRIER b = {}; b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; b.UAV.pResource = state.output.Get(); cmd->ResourceBarrier(1, &b);
         transition(cmd, state.output.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,

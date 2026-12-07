@@ -15,7 +15,7 @@ import openhw_updater as updater
 from launcher_settings import SETTINGS
 import launcher_languages
 
-VERSION = '1.4.3'
+VERSION = '1.4.7'
 MOD_NAME = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 LANGUAGES = ('English', 'French', 'German', 'Spanish', 'Italian')
 
@@ -177,6 +177,10 @@ def start_game(root, diagnostics=False):
     root = Path(root).resolve(); updater.detect_version(root); updater.stop_if_game_running()
     executable = safe(root, 'OpenHW-Daignostics.exe' if diagnostics else 'OpenHW.exe')
     if not executable.is_file(): raise updater.UpdateError('The selected game executable is missing')
+    if Configuration(root).values.get('graphicsApi', '0') == '1':
+        from repair_installed_backgrounds import repair
+        with updater.update_lock(root):
+            repair(root)
     env = os.environ.copy()
     # Do not inherit a past diagnostic launcher's renderer experiments.
     for key in tuple(env):

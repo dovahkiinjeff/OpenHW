@@ -19,7 +19,7 @@ import urllib.parse
 import uuid
 import zipfile
 
-UPDATER_VERSION = '1.4.6'
+UPDATER_VERSION = '1.4.7'
 PROTOCOL = 4
 MANIFEST_URL = 'https://openhw.tech/updates/stable.json'
 FALLBACK_MANIFEST_URL = 'https://raw.githubusercontent.com/dovahkiinjeff/OpenHW/main/updates/stable.json'
@@ -161,6 +161,8 @@ def writable_member(name):
         return parts[0] in ('openhw.exe','openhw-daignostics.exe','openhw-diagnostics.exe',
             'launcher.exe','third_party_notices.md','license.txt','openhw-hw1.obig','openhw-presentation.obig') or p.suffix.lower() == '.dll'
     if parts[0] == 'development':
+        if len(parts) == 3 and parts[1] == 'shadercompiler':
+            return parts[2] in ('dxc.exe', 'dxcompiler.dll', 'dxil.dll')
         return len(parts) > 2 and parts[1] in ('installer','symbols','content','setuptools')
     if len(parts)==4 and parts[0]=='r1' and parts[2]=='rmnative':
         from release_content_policy import CATACLYSM_NATIVE_SHIPS

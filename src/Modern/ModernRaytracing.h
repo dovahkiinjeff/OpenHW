@@ -119,6 +119,24 @@ bool raytracingRecord(ID3D12GraphicsCommandList *commands,
                       RaytracingWarmup *warmup = nullptr);
 // Caller has waited for every submitted frame fence.
 void raytracingReleaseCompletedStaging();
+// Called after signaling the submitted slot's DIRECT fence.
+void raytracingRetireMaterialVariantsOnSubmittedSlot();
+
+#if HW_ENABLE_DIAGNOSTICS
+struct RaytracingMemoryStats
+{
+    unsigned long long requiredBytes = 0;
+    unsigned long long materialStagingBytes = 0;
+    unsigned long long slotMaterialStagingBytes = 0;
+    unsigned long long materialUploadedBytes = 0;
+    unsigned long long pendingMipRetireBytes = 0;
+    unsigned long long retiredVariantBytes = 0;
+    unsigned long long preparedCacheReadBytes = 0, preparedCacheWrittenBytes = 0;
+    double materialUploadCpuMs = 0.0, slotMaterialUploadCpuMs = 0.0;
+};
+// Call on the render owner after the ray worker has finished.
+RaytracingMemoryStats raytracingMemoryStats();
+#endif
 
 struct RaytracingCacheStats
 {
@@ -138,6 +156,14 @@ ID3D12Resource *raytracingNormalRoughnessResource(void);
 float raytracingFieldOfViewDegrees(void);
 float raytracingAspectRatio(void);
 bool raytracingHistoryReset(void);
+struct RaytracingCameraView
+{
+    const float *worldToView = nullptr;
+    float verticalFovDegrees = 0.0f;
+    float aspect = 0.0f;
+};
+// Frame-owned views for immediate use after the ray-recording worker joins.
+void raytracingCameraHistory(RaytracingCameraView &current, RaytracingCameraView &previous);
 // View-space TLAS is usable only after successful recording for this frame.
 unsigned long long raytracingSunVisibilityScene(float viewRows[12]);
 

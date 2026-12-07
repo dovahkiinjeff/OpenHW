@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.4.6",
+  "version": "1.4.7.5",
   "snapshot": "Full current engine, shaders, tests, dedicated server, importer, packaging tools and release profile",
   "excluded": [
     "retail archives/models/audio",
@@ -63,8 +63,8 @@
     },
     {
       "path": "CMakeLists.txt",
-      "size": 105015,
-      "sha256": "6b3a5c8bfba44d563b3e125c8b2079d446a149578ea45ce796494471592ba67c"
+      "size": 115716,
+      "sha256": "1aeae0f7b01ed248ccf12e031805471aa22f7adecd2694066af20465ec05827c"
     },
     {
       "path": "CMakePresets.json",
@@ -83,8 +83,8 @@
     },
     {
       "path": "README.md",
-      "size": 40276,
-      "sha256": "23197941df99219632f4496b8a0f652a2d24380c1e0b25e85c140f3d989799eb"
+      "size": 40288,
+      "sha256": "cdb0d25627c468897636b9341a920b1c06cc329899c16238ac08741256f9cff8"
     },
     {
       "path": "RELEASE_NOTES_1.0.1.md",
@@ -167,6 +167,11 @@
       "sha256": "28adf6599954933cc845a63adc4076694a86b271a1adc39ab5060124c5cf7984"
     },
     {
+      "path": "RELEASE_NOTES_1.4.7.5.md",
+      "size": 1037,
+      "sha256": "793787d2545eec1d4fb1515b58cf4ad2636c848d3fd69385fb34e409cbd6a33f"
+    },
+    {
       "path": "RELEASE_NOTES_1.4.md",
       "size": 1531,
       "sha256": "fbc15182a2047fd53915919c8670b9479dc34196f9190b2036be448b821e0f34"
@@ -178,8 +183,8 @@
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
-      "size": 9490,
-      "sha256": "05f6f0f89579feca3229e74f3bbaeb4ce5e23dad79c595e084763dd95841c369"
+      "size": 10655,
+      "sha256": "62a21d46e4e7778b4e36e9b63d7b590b149f26ac747c7dfb68fb4ec681be077e"
     },
     {
       "path": "WINDOWS_SOURCE_PACKAGE.md",
@@ -203,8 +208,8 @@
     },
     {
       "path": "Windows/bootstrap.ps1",
-      "size": 14338,
-      "sha256": "da3ac16428a2eef5ad293ad57e603d14ada0da1496a0c2f94585d3f88c56bbe3"
+      "size": 15944,
+      "sha256": "e4309df80412fb74cbf872003a913e14bdb378565aa95eaa78794a616eb98212"
     },
     {
       "path": "Windows/build-release.ps1",
@@ -26568,8 +26573,8 @@
     },
     {
       "path": "src/Game/ModernUI.c",
-      "size": 456520,
-      "sha256": "0321ed5adccd686e6d77ac6bd6ae0507091bb9e65c1ac9bd4ab2011fa1886109"
+      "size": 457407,
+      "sha256": "d73714268bb677b52a931231d5568190d38f800f748cc12c93934de66564627d"
     },
     {
       "path": "src/Game/ModernUI.h",
@@ -26723,8 +26728,8 @@
     },
     {
       "path": "src/Game/Options.c",
-      "size": 102255,
-      "sha256": "7cfa91d65b3553ed510e1d4c13c6190e3f5c1f86f0749a0ab549ba955b51d162"
+      "size": 102370,
+      "sha256": "0283fe374315f1ccabab79c154d6b28799e985108d3c94e13e11dece0827d763"
     },
     {
       "path": "src/Game/Options.h",
@@ -27848,8 +27853,8 @@
     },
     {
       "path": "src/Modern/FGEffectGuides.h",
-      "size": 2227,
-      "sha256": "d7d75cfd79c038fe01ee66acc6ded14fb618677513e7b7cb9b30dae762bdf822"
+      "size": 1882,
+      "sha256": "7115e2df16f2a549c39e954bd23e1994ef156933102e35a114b40766ccbffb92"
     },
     {
       "path": "src/Modern/FGZoomCapture.cpp",
@@ -27913,8 +27918,8 @@
     },
     {
       "path": "src/Modern/LegacyD3D12GL.cpp",
-      "size": 216298,
-      "sha256": "fb4ec99d52bd74f6c6d27a21f32180a8f7443e0114e8afc844218730c8dc016c"
+      "size": 217719,
+      "sha256": "0ed95c38674bd32b7feee17e2781cb24a3ffda595e273b38d2609052ea076725"
     },
     {
       "path": "src/Modern/LegacyD3D12GL.h",
@@ -27923,8 +27928,8 @@
     },
     {
       "path": "src/Modern/LegacyD3D12Renderer.h",
-      "size": 2241,
-      "sha256": "0b4e59617bc43ca67cffbef082154b48153d993242f189b23205f5ddc9640c43"
+      "size": 2498,
+      "sha256": "e43d58c06a45e2bd3ae7ecf7a5ffa2aaef8651d7df5a3777e67dd75c91801f1c"
     },
     {
       "path": "src/Modern/LosslessTexelPages.h",
@@ -27952,14 +27957,24 @@
       "sha256": "d6474542bc80a837b27b223f1946722348917944495e17d79db3d318aef85b4b"
     },
     {
+      "path": "src/Modern/ModernCompositeScene.h",
+      "size": 709,
+      "sha256": "025e03ee698770e5db1e50eca157f367f605537cc26f823e730ba65d3640ce37"
+    },
+    {
       "path": "src/Modern/ModernDlaa.cpp",
-      "size": 53873,
-      "sha256": "6577913a4de6db81602767a2c231606994a8d6c12619a40ac493a5e34df3758c"
+      "size": 53249,
+      "sha256": "b36a40e3750e0b554bb0659dc8ca4750b0d2386eb8295123af87d5000f25cdab"
     },
     {
       "path": "src/Modern/ModernDlaa.h",
-      "size": 3383,
-      "sha256": "167f5be26d3d7231d1b71cffb385e0776d6207b5d84e5a8d04c18a8d7ca88dc5"
+      "size": 3736,
+      "sha256": "0ebd9e11ccd8ab6a397dbce65db317092d463838a308a2367f03b4e518b020bb"
+    },
+    {
+      "path": "src/Modern/ModernDlaaCamera.h",
+      "size": 3517,
+      "sha256": "0391328d80b0da36ed79ded88e124371eb55689e01b0f1db8419dcffc741192d"
     },
     {
       "path": "src/Modern/ModernFrameGeneration.cpp",
@@ -27973,23 +27988,28 @@
     },
     {
       "path": "src/Modern/ModernGraphics.cpp",
-      "size": 505934,
-      "sha256": "34408694ac6e6e2226746a2df185546eb7f4f5ae27c121d663ac2b4f74066687"
+      "size": 525869,
+      "sha256": "ff045b7277ed18948fde9daf3d11ac2593f540b9e0f33cca065f7e42c4047bcd"
     },
     {
       "path": "src/Modern/ModernGraphics.h",
-      "size": 28417,
-      "sha256": "33bd66e458d2dea1070ddaf386d29908be94850270b9f6d38c16d26c64e57a4a"
+      "size": 29354,
+      "sha256": "1751aac7b4993208fe2b62ec704f7b9490aab0d39d0d5a2819c30ce62940b15f"
+    },
+    {
+      "path": "src/Modern/ModernRayScene.h",
+      "size": 1654,
+      "sha256": "c07b4adacc2dcb6a84c4310f50a9bbd7f86b7d344599a3e8bbd19ad70329f96c"
     },
     {
       "path": "src/Modern/ModernRaytracing.cpp",
-      "size": 191706,
-      "sha256": "e253c2669566297a2ec95cf00bf7976209f9bfff4ccf25a87e3015c4684f0574"
+      "size": 209904,
+      "sha256": "aef14a16cda0191e7386a249a4db324770df693b7a62d46eb912cee9700fe6a9"
     },
     {
       "path": "src/Modern/ModernRaytracing.h",
-      "size": 7022,
-      "sha256": "11338010826d0d2a5bbb864c3cec9a2441dee5f9e6e08f3e44d7dc6d62bda0d1"
+      "size": 8091,
+      "sha256": "824c498c774426fd3db82ffd6771e1b776045101c6b1811bf814b145179ed908"
     },
     {
       "path": "src/Modern/ModernRaytracing.hlsl",
@@ -27998,13 +28018,18 @@
     },
     {
       "path": "src/Modern/ModernUpscaler.cpp",
-      "size": 12813,
-      "sha256": "cd4ea01390a848d481a4efec2955bc51bfef5fb1751c8ceedff7fcbf130025cc"
+      "size": 13266,
+      "sha256": "f47ec0d2b47c4e1b78d751de6b0aba911fcf4c86a84236fae583bd7f91fd4b74"
     },
     {
       "path": "src/Modern/ModernUpscaler.h",
       "size": 1708,
       "sha256": "6d073e0b8f297e7097137fcf0892f841cfc942d539f5399da50e982b4a9e56ea"
+    },
+    {
+      "path": "src/Modern/ModernVulkan.h",
+      "size": 2198,
+      "sha256": "70df83eb1c54c296e1a5cc1ad5efa5152c774626268cc3f3fbcab4d9fd675437"
     },
     {
       "path": "src/Modern/MotionHistory.h",
@@ -28030,6 +28055,51 @@
       "path": "src/Modern/NativeVisualScope.h",
       "size": 3674,
       "sha256": "b466e6bb41adfc0b95545cf99a0ce15956b2dc0cadfbf8bcf400535e9a98e5f8"
+    },
+    {
+      "path": "src/Modern/NativeVulkanBackground.inc",
+      "size": 9755,
+      "sha256": "6a4cdac9b3d6f833e6f264093a4f0af6d76aaa06a60c0b32ad2e18eb00d870a4"
+    },
+    {
+      "path": "src/Modern/NativeVulkanComposite.inc",
+      "size": 34426,
+      "sha256": "7c32eb47b3e315cacedf4eca2f1713e4bcf765e807f6b417a3408da45f4b724c"
+    },
+    {
+      "path": "src/Modern/NativeVulkanEffectGuides.inc",
+      "size": 8420,
+      "sha256": "cfeb6fe68e5c91b0774e4474fce8c5935da1340e00de315a3822d5a41ce5b405"
+    },
+    {
+      "path": "src/Modern/NativeVulkanFidelityFX.inc",
+      "size": 22814,
+      "sha256": "1873f2f773c47f513607312d5440fbe898bc3fc5ae6ebad7ea3111531eab5689"
+    },
+    {
+      "path": "src/Modern/NativeVulkanRasterLighting.inc",
+      "size": 12130,
+      "sha256": "56bf78e5838b781eff7bdaafcef178958bdeccbb0a54ef4303d76aa3fd791086"
+    },
+    {
+      "path": "src/Modern/NativeVulkanRaytracing.inc",
+      "size": 30501,
+      "sha256": "9c897c4f29c1ee1d11148ce37edf761e8ba9f5c1bab37b80edda299b006370de"
+    },
+    {
+      "path": "src/Modern/NativeVulkanRenderer.inc",
+      "size": 77097,
+      "sha256": "18ae8af3d3d8769ccf45150408f86c9297ec11e6d9792a31a1a5c25c720be008"
+    },
+    {
+      "path": "src/Modern/NativeVulkanStreamline.inc",
+      "size": 14860,
+      "sha256": "ff41ba777bc7d450c2cbbebfc7f45a09f04a01f2b9f3057ded9cfeb86638e6f8"
+    },
+    {
+      "path": "src/Modern/NativeVulkanXess.inc",
+      "size": 7129,
+      "sha256": "61964d2e1aefbb97f6f98e2cf15c8d1601976ab17f39c1936a75cc1afdcac57c"
     },
     {
       "path": "src/Modern/OpaqueSurfacePolicy.h",
@@ -28168,8 +28238,8 @@
     },
     {
       "path": "src/Modern/RemasteredSceneD3D12.inc",
-      "size": 10179,
-      "sha256": "4b8c5f1634407bcab5c878ce7edc36c1b143637c4e2117bb7689d24de6aeb1ec"
+      "size": 11034,
+      "sha256": "ab87eb0045a17a986bf4d865de23e19b4fc76c6894ee0658257b7f3b4443bcd1"
     },
     {
       "path": "src/Modern/RemasteredSceneTypes.h",
@@ -28327,6 +28397,11 @@
       "sha256": "501c1ade74352c0eef9d1aded0802e573f8b0d4e84a7936cd6f15f52980967a1"
     },
     {
+      "path": "src/Modern/TemporalGuideCamera.h",
+      "size": 243,
+      "sha256": "fb2207f703e473f4c22ccfb28c7f90af0a716b088b9b34be02e2e3c11b65c00a"
+    },
+    {
       "path": "src/Modern/TextureDescriptorSlots.h",
       "size": 1639,
       "sha256": "51689db16154177325587739e1412e0e5cc8ab4f9bcc586fdc3451d43f879eac"
@@ -28335,6 +28410,26 @@
       "path": "src/Modern/TextureResolution.h",
       "size": 766,
       "sha256": "affd6f9b7e8abfb02340a6e592c2afaa040a837d2892c6675bdda440adafa9ea"
+    },
+    {
+      "path": "src/Modern/VulkanDispatch.h",
+      "size": 294,
+      "sha256": "33071a92763711027cea0fe852526de5bdfe1133a1d1be8aaaa31dc8e4eb1feb"
+    },
+    {
+      "path": "src/Modern/VulkanFidelityShaderFix.h",
+      "size": 7250,
+      "sha256": "fd72aec0e7b05a2222fed41f06ecda34d46f98308a095315b7595c0c8ce44073"
+    },
+    {
+      "path": "src/Modern/VulkanQueuePlan.h",
+      "size": 1427,
+      "sha256": "31c041d83f848f9220730e4d3677052ce62c0a7ae9fcb89a9473cee2b641b5a5"
+    },
+    {
+      "path": "src/Modern/VulkanQueueSync.h",
+      "size": 1417,
+      "sha256": "e461d3a7d995f434b826ce491b76d36b9f3617e83a2709d282768e6ad4675052"
     },
     {
       "path": "src/Modern/WindowsDiagnostics.cpp",
@@ -28613,13 +28708,13 @@
     },
     {
       "path": "src/SDL/main.c",
-      "size": 101196,
-      "sha256": "5727e1fee8485358de958537a84d5ecf0c81370be5c5f48352df293d1c24fbac"
+      "size": 101677,
+      "sha256": "e63be5d227e9e1a4ae6686a91c43de5db7a45451aeed01f89b13b5df3b13cd53"
     },
     {
       "path": "src/SDL/main.h",
-      "size": 7231,
-      "sha256": "dcd9f24dd94a0cf3cf00e228203544c42382d30de5a9847cb1753dbc93d93eda"
+      "size": 7263,
+      "sha256": "e50e041778328035fc586620bd53c81a2a9d7d1a3e1bdbc8cd25a134dcc3c8cc"
     },
     {
       "path": "src/SDL/mainrgn.c",
@@ -28683,8 +28778,8 @@
     },
     {
       "path": "src/SDL/render.c",
-      "size": 228589,
-      "sha256": "37dc12fe487830758902448e4e1e817910a997beff32aadb06c4fb65b720058b"
+      "size": 228584,
+      "sha256": "f7f847412e7e58936decacce34586001c216b57adf0a03b324732cebbb2a4649"
     },
     {
       "path": "src/SDL/render.h",
@@ -28718,8 +28813,8 @@
     },
     {
       "path": "src/SDL/screenshot.c",
-      "size": 4175,
-      "sha256": "bfaa7b2edc038358eb6a4fd1ba5d6dc0b6db633d7e268de2645e3f14fb70f8e7"
+      "size": 4795,
+      "sha256": "0319d1f46459ec46d64e35cd7f67fc3d5b4d3dd3e4c69b8b597f0f8bca98ce54"
     },
     {
       "path": "src/SDL/screenshot.h",
@@ -28778,8 +28873,8 @@
     },
     {
       "path": "src/SDL/utility.c",
-      "size": 188212,
-      "sha256": "b1f85c6b7f6d9f47885f90c6d64d1be0eab633bf3d375d240f911b9b757c057a"
+      "size": 188279,
+      "sha256": "f6ba6c264b02ca250f4f033bcc809882c8c36efe24b7e297751bb719805a3a48"
     },
     {
       "path": "src/SDL/utility.h",
@@ -29398,8 +29493,8 @@
     },
     {
       "path": "tests/BackdropMapPolicyTests.c",
-      "size": 5009,
-      "sha256": "10c4ddf8b5f3399cd24c61706485fb21745317415cbe46faea9dd3f408300e2a"
+      "size": 5632,
+      "sha256": "e07f0329f60e5ba20b4f655bb1def1f2b78c1ff7ebaa96bd6f9145a131d92ba9"
     },
     {
       "path": "tests/BadgeOverlayTests.c",
@@ -29753,8 +29848,8 @@
     },
     {
       "path": "tests/MotionHistoryTests.cpp",
-      "size": 23290,
-      "sha256": "6bdf5277d928a4a983bf2560c90f8bf25cf44c7972872003f9e8a476c96e326d"
+      "size": 27135,
+      "sha256": "5e10d244f5ec05bde75ee4ff3acdb35ad59130086b2c993d88bed9e2122d1132"
     },
     {
       "path": "tests/MouseWindowConfinementTests.c",
@@ -30517,6 +30612,11 @@
       "sha256": "e16f83a4f06bf4d7b4cb2bd138375130d06d0ce3f8c9f4e561768b84c8ef8cfb"
     },
     {
+      "path": "tests/test_vulkan_background_migration.py",
+      "size": 4041,
+      "sha256": "6b57870e359dd9189e67407594322207bc03a44c126ef0c0ce3c7eacded9edd1"
+    },
+    {
       "path": "tests/test_weapon_presentation.py",
       "size": 8270,
       "sha256": "8c802e1f0a3a2a5eb32d9ff3abac8d2077e52dd409dab729f63fc1632063bea4"
@@ -30549,7 +30649,7 @@
     {
       "path": "tools/UpdaterVersion.h",
       "size": 97,
-      "sha256": "9a85d022014d03edcaf2c4e4e76ab80fca6f88d0373894057ddbfa6e7fe48a0d"
+      "sha256": "ff1b03351a339f5492acc666df53e76048489df611bf6459d89e5b9a79c02292"
     },
     {
       "path": "tools/ai-lab/README.md",
@@ -30707,6 +30807,11 @@
       "sha256": "a33300ea73a9191756d55520d2c14966e9edd6167d26631cb6e0960c146d0e93"
     },
     {
+      "path": "tools/build_vulkan_shaders.ps1",
+      "size": 12765,
+      "sha256": "b18c260432d35ebd17c03ab564ba641c0cdfb528633fe75d9e3248fa18d9a8e5"
+    },
+    {
       "path": "tools/build_weapon_fx_textures.py",
       "size": 4853,
       "sha256": "529f08d3959bc85f89bf7a7504abbe77628ed2111ace96d692698ac6d53e398d"
@@ -30818,8 +30923,8 @@
     },
     {
       "path": "tools/generate_launcher_settings.py",
-      "size": 7529,
-      "sha256": "09f1d968e7670bf7e7aecd53710ea35201e81685ff6a985f3fcde79809dc3c01"
+      "size": 7746,
+      "sha256": "a2f2ef9b9143b3c6614cac8aa330a762db110bf5bae28a6561badc7bd8aea559"
     },
     {
       "path": "tools/generate_mission_skies.py",
@@ -31294,7 +31399,7 @@
     {
       "path": "tools/import_local_assets.py",
       "size": 15365,
-      "sha256": "931f1d83c9267b275307213e96a37c10ba40fe559262c05b0d0c690b3ad7107b"
+      "sha256": "fc0752e7afe936afc064c8abf1131afd5966d4e4dcdda54c18f8aa1bb2cb3ad2"
     },
     {
       "path": "tools/import_remastered_audio.py",
@@ -31373,8 +31478,8 @@
     },
     {
       "path": "tools/launcher_settings.py",
-      "size": 83202,
-      "sha256": "c8fd86d62c34c85c736142cc5484a94493486822a26ca88744e717537a8e9b86"
+      "size": 83542,
+      "sha256": "e009583256d0739d11c5fd3bd82a1e28affe82f8b146f8377d67be931e09c91b"
     },
     {
       "path": "tools/measure_installer_disk.py",
@@ -31413,13 +31518,13 @@
     },
     {
       "path": "tools/openhw_launcher.py",
-      "size": 13753,
-      "sha256": "6e4320fb47c14fc74485dca7c0ebb681c49d03e1af82e1c34c166fc6fcd31b54"
+      "size": 13944,
+      "sha256": "7b859333701d17b2ceab0aa9d8430ccd6fb0af2e8fa170c3b53fed6f1b629a7d"
     },
     {
       "path": "tools/openhw_launcher_ui.py",
-      "size": 69598,
-      "sha256": "3362dbcf8eba8b74217e20411f63d2f38bc55ae1c714236051bf2cb7e4f28b43"
+      "size": 71034,
+      "sha256": "c6a77c19d22f198129dcb8cb9e53a8c1af43cdcb20e96748ea9e119688bf90d5"
     },
     {
       "path": "tools/openhw_obig.py",
@@ -31443,8 +31548,8 @@
     },
     {
       "path": "tools/openhw_updater.py",
-      "size": 47441,
-      "sha256": "97eb5628b868cd22095859136f2f5e3f7497c4d69181ab1b877f054ba6af3f9a"
+      "size": 47577,
+      "sha256": "0c93d300d9c69b801f9571fb1bdd48141c19282e6fe2b51fb946a561e63eabda"
     },
     {
       "path": "tools/openhw_weapon_presentation.py",
@@ -31483,8 +31588,8 @@
     },
     {
       "path": "tools/package_updater.py",
-      "size": 9045,
-      "sha256": "e551fc880ff667f3e7bae48fb7c6b898eb513a83ac1356146df35a2c374d480a"
+      "size": 9123,
+      "sha256": "6a0a6eb63a678b84ced77f5ad492c95f0777ceb76a7739270126d69060c0875f"
     },
     {
       "path": "tools/plan_kushan_hod_bindings.py",
@@ -31493,8 +31598,8 @@
     },
     {
       "path": "tools/portable_convert.py",
-      "size": 18497,
-      "sha256": "fb15294b753912140c2f43a823e0d1a151282d8bf83df9729f30493f2fea2021"
+      "size": 18706,
+      "sha256": "ce0ba847ff55f1d11a93f3e2f018ff3264f0e578697f77bc3dc60bfffe6a50ef"
     },
     {
       "path": "tools/portable_setup.py",
@@ -31505,6 +31610,11 @@
       "path": "tools/prepare_material_mips.inc",
       "size": 11707,
       "sha256": "109f01593f977f6145d99b1617d1de13d055a9b318863e4d2311a26fa9356eb2"
+    },
+    {
+      "path": "tools/prepare_vulkan_fsr_host.py",
+      "size": 6001,
+      "sha256": "77ae3cc69e5861cc8419f01b824971b0545f5227e8611b08b1f4ef6ef73b945f"
     },
     {
       "path": "tools/presenter_shader_source.ps1",
@@ -31523,8 +31633,8 @@
     },
     {
       "path": "tools/refresh_frozen_setup.py",
-      "size": 3267,
-      "sha256": "e0c8cac63810316e54a586900a5209b3aa7f9b6f94a5aae9d20085c843270832"
+      "size": 3383,
+      "sha256": "3a7b2e4e6d21f041acbf750b0a4e79c856cd2df1d544fa48b6a51a03360599a5"
     },
     {
       "path": "tools/refresh_release_installer.py",
@@ -31718,8 +31828,13 @@
     },
     {
       "path": "tools/renderer_smoke.cpp",
-      "size": 65795,
-      "sha256": "c36879f715fff05739568a874192f579e718816e0ddd9be9a9cb74b73af837df"
+      "size": 68286,
+      "sha256": "cf42cc993d88a07f8d30b688e0ccddacf8ff6835c877ad20f0dbbf114c17eb45"
+    },
+    {
+      "path": "tools/repair_installed_backgrounds.py",
+      "size": 8198,
+      "sha256": "6bbe1677c498905f54e54ca09c4a3306d87075ff73468306c78af280ce4f0427"
     },
     {
       "path": "tools/repair_installed_reflections.py",
@@ -31858,8 +31973,8 @@
     },
     {
       "path": "tools/stage_release.py",
-      "size": 9501,
-      "sha256": "ee4ea91159c95580cec4fccd7cb4852d911c8960195698961cc30c7c78808b44"
+      "size": 10243,
+      "sha256": "659c0e53deb5e90597f3fb350cbcaaab63cb1500ecb8a2f75bf71de5ff135bd6"
     },
     {
       "path": "tools/stage_research_station_native.py",
@@ -31903,13 +32018,13 @@
     },
     {
       "path": "tools/translate_remastered_scene.py",
-      "size": 16153,
-      "sha256": "1ded0e06ac97a01dd8a525292edd0f3f5062da254c61d29c9f3226bc1f0f7017"
+      "size": 16211,
+      "sha256": "3471ab08c5e9bfa70304b8b9513b6033500066dcc29bf9cc904d813cec291f94"
     },
     {
       "path": "tools/translate_remastered_shaders.py",
-      "size": 10062,
-      "sha256": "1a1917a95c07ae363d4e5380210ba223158b703acb87059f2a250c07263bce57"
+      "size": 12226,
+      "sha256": "afc3907691f99f08219c01ad685e44fef06b5f13880e4a370e69d0ea23ae940e"
     },
     {
       "path": "tools/updater/CMakeLists.txt",
@@ -31927,9 +32042,14 @@
       "sha256": "aeaae41d89cd52699370e53ebfbcf529c2bad9a2addcac9afb79f4aea3f016a9"
     },
     {
+      "path": "tools/vulkan_renderer_smoke.cpp",
+      "size": 43546,
+      "sha256": "5a785260315161dde9bd460aed00857179a12ae0de47176dd5bde9028d82a45d"
+    },
+    {
       "path": "updates/stable.json",
-      "size": 8592,
-      "sha256": "56d9359e6a8126436335ef2349d13f47cc4c30a5d0b4463b272214ac67516c02"
+      "size": 9112,
+      "sha256": "38e3c64b517a5a00a056f3d04f74e4dde8a4a2f418c545cd838b6edb90ba511a"
     },
     {
       "path": "vcpkg.json",

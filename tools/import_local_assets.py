@@ -12,7 +12,7 @@ import shutil
 import sys
 import uuid
 
-VERSION = 'remastered-background-import-6'
+VERSION = 'remastered-background-import-7'
 
 
 def digest(path):

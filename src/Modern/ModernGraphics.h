@@ -30,6 +30,21 @@ typedef enum HWModernRaytracingTier
     HW_MODERN_RAYTRACING_TIER_1_1 = 11
 } HWModernRaytracingTier;
 
+typedef enum HWModernGraphicsApi {
+    HW_MODERN_API_DIRECTX12=0,
+    HW_MODERN_API_VULKAN=1,
+    HW_MODERN_API_DIRECTX11=2
+} HWModernGraphicsApi;
+/* Select before EarlyInitialize; changing the saved option requires restart.
+   Explicit /dx12, /dx11 and /vulkan arguments override it, last argument wins. */
+void hwModernGraphicsSetGraphicsApi(int api);
+int hwModernGraphicsGetGraphicsApi(void);
+const char *hwModernGraphicsGetActiveUpscalerName(void);
+/* One-shot completed-frame capture. RGB rows use the legacy bottom-up order.
+   A cancelled request calls back with null pixels; storage lasts until return. */
+typedef void (*HWModernFrameCapture)(unsigned char *pixels,unsigned width,unsigned height,void *user);
+int hwModernGraphicsRequestFrameCapture(HWModernFrameCapture callback,void *user);
+
 typedef enum HWModernAntiAliasingMode
 {
     HW_MODERN_AA_OFF = 0,
@@ -77,6 +92,9 @@ typedef struct HWModernGraphicsCapabilities
     unsigned int variableRateShadingTier;
     int additionalShadingRatesSupported;
     char adapterName[128];
+    int graphicsApi;
+    int vulkanAvailable;
+    unsigned int vulkanApiVersion;
 } HWModernGraphicsCapabilities;
 
 typedef struct HWModernMapLightEmitter
@@ -341,6 +359,7 @@ void hwModernGraphicsShutdown(void);
 /* Returns non-zero while the D3D12 frame bridge is usable. */
 int hwModernGraphicsIsActive(void);
 int hwModernGraphicsIsD3D11(void);
+int hwModernGraphicsIsVulkan(void);
 
 /* Returns non-zero only when D3D12 owns visible window presentation. */
 int hwModernGraphicsIsVisiblePresenterActive(void);

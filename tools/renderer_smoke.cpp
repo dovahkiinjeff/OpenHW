@@ -140,6 +140,7 @@ int main(int argc, char **argv) try {
         ID3D12CommandList *lists[] = {commands.Get()};
         queue->ExecuteCommandLists(1, lists);
         require(SUCCEEDED(queue->Signal(fence.Get(), ++serial)), "signal");
+        raytracingRetireMaterialVariantsOnSubmittedSlot();
         require(SUCCEEDED(fence->SetEventOnCompletion(serial, event)), "fence event");
         require(WaitForSingleObject(event, 30000) == WAIT_OBJECT_0, "GPU timeout");
         const HRESULT removed = device->GetDeviceRemovedReason();
@@ -451,7 +452,7 @@ int main(int argc, char **argv) try {
             &surface, sizeof(surface), transform, baseColor, 3);
         raytracingEndScene();
         require(!state.instances.empty(), "submitted geometry");
-        require(ensureMaterialTextures(commands.Get(), state.frames[state.activeFrameSlot]), "material upload");
+        require(ensureMaterialTextures(commands.Get(), state.frames[state.activeFrameSlot], nullptr), "material upload");
         require(raytracingRecord(commands.Get(), sky.Get(), nullptr, 0, nullptr, 0), "ray dispatch");
         if (frame == 0 && !disableFeedbackCapture && state.samplerFeedback.supported())
         {
@@ -918,6 +919,46 @@ RWStructuredBuffer<float4> LightingTestOutput : register(u5);
     auto center = static_cast<unsigned int *>(mapped) + (32 * 64 + 32) * 4;
     require(center[0] != 0 && center[2] >= 3, "surface history convergence");
     readback->Unmap(0, nullptr);
+    {
+        // Resolve a material after its previous surface buffer has already
+        // been referenced by recorded GPU work.
+        static int lateMaterial;
+        constexpr unsigned expected = 0x5a1ecafeu;
+        auto geometry = std::make_unique<GeometryRecord>();
+        auto variant = std::make_unique<GeometryRecord::SurfaceVariant>();
+        variant->materialIdentities.push_back(&lateMaterial);
+        variant->surfaces.resize(1);
+        require(createUpload(&expected, sizeof(expected), variant->buffer), "late material source");
+        auto &oldBuffer = variant->buffer;
+        ComPtr<ID3D12Resource> lateReadback;
+        require(createBuffer(sizeof(expected), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE,
+            D3D12_RESOURCE_STATE_COPY_DEST, lateReadback), "late material readback");
+        raytracingSetFrameSlot(0);
+        commands->CopyBufferRegion(lateReadback.Get(), 0, oldBuffer.Get(), 0, sizeof(expected));
+        geometry->surfaceVariants.emplace(0, std::move(variant));
+        state.geometries.emplace(&lateMaterial, std::move(geometry));
+        bindSurfaceTextureToExistingVariants(&lateMaterial, materialRecords[usedTextureIndex]);
+        require(!oldBuffer && state.retiredSurfaceVariantUploads.size() == 1,
+            "late material holds the original buffer until submission");
+        submit();
+        require(state.retiredSurfaceVariantUploads.empty() &&
+            state.frames[0].retiredMaterialVariants.size() == 1,
+            "late material retirement follows the submitted frame slot");
+        raytracingSetFrameSlot(1);
+        require(state.frames[0].retiredMaterialVariants.size() == 1,
+            "a different slot cannot retire the original buffer");
+        raytracingSetFrameSlot(0);
+        require(state.frames[0].retiredMaterialVariants.empty(),
+            "the completed owning slot releases the original buffer");
+        void *pixels = nullptr;
+        D3D12_RANGE read = {0, sizeof(expected)};
+        require(SUCCEEDED(lateReadback->Map(0, &read, &pixels)) &&
+            *static_cast<const unsigned *>(pixels) == expected,
+            "queued work consumed the original late material bytes");
+        lateReadback->Unmap(0, nullptr);
+        state.geometries.erase(&lateMaterial);
+        std::cout << "PASS: superseded material buffers retained and released by their submitted slot\n";
+    }
     if (messages) for (UINT64 i = 0; i < messages->GetNumStoredMessages(); ++i) {
         SIZE_T size = 0; messages->GetMessage(i, nullptr, &size);
         std::vector<unsigned char> storage(size);

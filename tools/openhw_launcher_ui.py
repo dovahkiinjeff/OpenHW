@@ -573,6 +573,29 @@ class App:
         self.diag_button=Button(self.hero,'LAUNCH WITH DIAGNOSTICS',lambda:self.guarded(lambda:self.launch(True)),width=352,height=46)
         self.cata_path_button=Button(self.hero,'SELECT CATA DATA PATH',lambda:self.guarded(self.select_cataclysm_data),width=220,height=36)
         self.cata_path_button.place(relx=1,x=-24,y=24,anchor='ne',width=220,height=36)
+        renderer=tk.Frame(self.hero,bg=RAISED,padx=10,pady=6)
+        renderer.place(relx=1,x=-24,y=70,anchor='ne',width=220)
+        label(renderer,'GRAPHICS API',size=MONO,color=MUTED,bg=RAISED).pack(anchor='w',pady=(0,2))
+        setting=next(row for row in self.api.SETTINGS if row['key']=='graphicsApi')
+        options=setting['choices']
+        value=self.config.values.get('graphicsApi',setting['default'])
+        self.renderer_choice=tk.StringVar(value=options.get(value,options[setting['default']]))
+        dropdown=ttk.Combobox(renderer,textvariable=self.renderer_choice,values=list(options.values()),
+                              state='readonly',font=SMALL)
+        dropdown.pack(fill='x')
+        dropdown.bind('<<ComboboxSelected>>',lambda event:self.select_renderer(options))
+    def select_renderer(self,options):
+        key='graphicsApi'
+        previous=self.variables[key].get()
+        value=next(key for key,label in options.items() if label==self.renderer_choice.get())
+        def save_renderer():
+            self.config.save({key:value})
+            self.variables[key].set(value)
+            self.original[key]=value
+            self.status.set('GRAPHICS API SAVED / Applies on next launch.')
+            return True
+        if not self.guarded(save_renderer):
+            self.renderer_choice.set(options.get(previous,options['0']))
     def draw_hero(self,event=None):
         c=self.hero;c.delete('scene');w=c.winfo_width();h=c.winfo_height()
         beast = self.launcher_theme == 'HWC'
@@ -699,7 +722,7 @@ class App:
                 control.command=lambda f=pick:self.guarded(f)
             elif 'choices' in row or key=='voiceLanguage':
                 options=self.api.launcher_languages.available(self.root) if key=='voiceLanguage' else row['choices']
-                display=tk.StringVar(value=options.get(value,value))
+                display=self.renderer_choice if key=='graphicsApi' else tk.StringVar(value=options.get(value,value))
                 control=ttk.Combobox(frame,textvariable=display,values=list(options.values()),state='readonly',width=29,font=SMALL)
                 control.bind('<<ComboboxSelected>>',lambda e,v=variable,d=display,o=options:v.set(next(k for k,t in o.items() if t==d.get())))
                 self.choices[key]=(control,display,options)

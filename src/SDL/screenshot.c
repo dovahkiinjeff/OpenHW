@@ -26,6 +26,7 @@
 #include "glinc.h"
 #include "File.h"
 #include "main.h"
+#include "ModernGraphics.h"
 
 #ifdef _WIN32
 	#define sleep(x) _sleep((x) * 1000)
@@ -81,7 +82,7 @@ static void _ssAppendScreenshotFilename(char* savePath)
 }
 
 
-static void _ssSaveScreenshot(ubyte* buf, const char* targetFilename)
+static void _ssSaveScreenshot(ubyte* buf, const char* targetFilename, unsigned width, unsigned height)
 {
     char *fname;
     unsigned char *pTempLine;
@@ -101,17 +102,17 @@ static void _ssSaveScreenshot(ubyte* buf, const char* targetFilename)
     fileNameReplaceSlashesInPlace(fname);
 
 #if SS_VERBOSE_LEVEL >= 1
-    dbgMessagef("Saving %dx%d screenshot to '%s'.", MAIN_WindowWidth, MAIN_WindowHeight, fname);
+    dbgMessagef("Saving %dx%d screenshot to '%s'.", width, height, fname);
 #endif
 
     // Flip buffer contents vertically due to OpenGL's origin being in the lower-left corner
-    Size = MAIN_WindowWidth*3;
+    Size = width*3;
     pTempLine = (unsigned char *)malloc(Size);
 
-    for (i = 0; i < (MAIN_WindowHeight / 2); i++)
+    for (i = 0; i < (height / 2); i++)
     {
         Top = i;
-        Bot = (MAIN_WindowHeight - 1) - i;
+        Bot = (height - 1) - i;
 
         memcpy(pTempLine, buf + (Size * Top), Size);
         memcpy(buf + (Size * Top), buf + (Size * Bot), Size);
@@ -119,12 +120,30 @@ static void _ssSaveScreenshot(ubyte* buf, const char* targetFilename)
     }
     free(pTempLine);
 
-    stbi_write_jpg(fname, MAIN_WindowWidth, MAIN_WindowHeight, 3, buf, 100);
+    stbi_write_jpg(fname, width, height, 3, buf, 100);
 }
 
 
+static void ssCompletedFrame(unsigned char *pixels, unsigned width, unsigned height, void *user)
+{
+    if (pixels) _ssSaveScreenshot(pixels, (const char *)user, width, height);
+    free(user);
+}
+
 void ssTakeScreenshot(const char* filename)
 {
+    if (hwModernGraphicsGetGraphicsApi() == HW_MODERN_API_VULKAN)
+    {
+        char *savedName = NULL;
+        if (filename)
+        {
+            savedName = (char *)malloc(strlen(filename) + 1);
+            if (!savedName) return;
+            strcpy(savedName, filename);
+        }
+        if (!hwModernGraphicsRequestFrameCapture(ssCompletedFrame, savedName)) free(savedName);
+        return;
+    }
     ubyte* screenshot_buffer =
 #ifdef _WIN32
         (void *)VirtualAlloc(NULL, 3 * MAIN_WindowWidth * MAIN_WindowHeight,  // 3 = RGB
@@ -141,7 +160,7 @@ void ssTakeScreenshot(const char* filename)
         glReadPixels(0, 0, MAIN_WindowWidth, MAIN_WindowHeight,
             GL_RGB, GL_UNSIGNED_BYTE, screenshot_buffer);
             
-        _ssSaveScreenshot(screenshot_buffer, filename);
+        _ssSaveScreenshot(screenshot_buffer, filename, MAIN_WindowWidth, MAIN_WindowHeight);
 
 #ifdef _WIN32
         result = VirtualFree(screenshot_buffer, 0, MEM_RELEASE);
