@@ -1,5 +1,7 @@
 # Native interceptor HOD test
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Only `R1\HeavyInterceptor\RMTest\HeavyInterceptor.geo` opts into the loader,
 and only when `kus_interceptor.hod` exists beside that mesh. The raw locally
 extracted HOD is read at runtime. No GEO is generated or read on successful

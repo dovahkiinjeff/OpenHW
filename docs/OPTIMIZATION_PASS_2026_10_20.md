@@ -1,5 +1,7 @@
 # Mission 7 cloud visibility pass
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Baseline: F:/OpenHWWIP/Dev/Diagnostics/Release-1.0-20261020-025408.
 Continuous windows show roughly 17–20 ms cloud marching and 11–13 ms scene composition, versus around 1 ms DXR in the later Mission 7 views. The scene reaches 255–256 uploaded volumes, with about 80 candidate volumes per coarse screen tile. Earlier windows include loading and graphics-mode changes; these are not controlled A/B measurements. No separate fixed-view benchmark report was available when this note was written.
 

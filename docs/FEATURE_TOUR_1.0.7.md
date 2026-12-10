@@ -1,5 +1,7 @@
 # OpenHW 1.0.7 - illustrated feature tour
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 All sixteen user-supplied images, with the duplicate retained. Development screenshots can show 1.0.6; pre-fix and reference views are identified below.
 
 ### Portable Fleet Command launcher

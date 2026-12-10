@@ -1,4 +1,4 @@
-# Skirmish AI — 1.1.18
+# Skirmish AI
 
 All four difficulties use normal player ship prices, build times and research times. No roster is prohibited. Campaign AI retains its scripted tuning.
 
@@ -19,4 +19,4 @@ Explicit online teams are preserved. Free-for-all diplomacy remains enabled when
 
 Construction chooses the eligible factory with the earliest completion time in the requested ship lane, including commands awaiting network application. Specialist ship requests are never rewritten. Save structures are unchanged. Older saved games retain their existing initialized planning state; create a new skirmish to evaluate all settings.
 
-No gameplay tests were run for this release at the owner's request. Diagnostic lab binaries, results and deployment configuration are excluded from release packages.
+The [release notes](RELEASE_NOTES_1.1.18.md) record the validation performed when this AI work shipped. Diagnostic lab binaries, results and deployment configuration are excluded from release packages.

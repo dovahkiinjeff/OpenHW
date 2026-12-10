@@ -1,23 +1,18 @@
-# OpenHW 1.0 graphics status
+# Graphics options and renderer support
 
-This replaces the outdated pre-1.0 status table. For release recommendations use the table below, not older renderer experiments or the mere presence of an SDK.
+Choose **Graphics API** on the Launcher home screen and start the game again. **DirectX 12** is the default. **Vulkan** uses a native renderer and is experimental. Both launch buttons use the saved selection.
 
-| Feature | 1.0 status |
-| --- | --- |
-| Windows x64 / Direct3D 12 | Current release renderer |
-| Hardware ray/path tracing | Optional; compatible hardware required |
-| Non-path-traced lighting | Mission key/ambient/local lighting, shadows and emissive materials |
-| Non-PT glow brightness | Global control; release default 29% |
-| AMD FSR upscaling | Fully working; recommended |
-| AMD FSR frame generation | Fully working; recommended |
-| NVIDIA DLSS | Known issues; not recommended |
-| Intel upscaling | Not recommended |
-| NVIDIA / Intel frame generation | Not implemented for this release |
-| Remastered HOD presentation | Imported locally, with native materials/rigs/subsystems and supported LODs |
-| Volumetric clouds / ropes / particle fields | OpenMW-derived rendering adapted to placed bounds; works with PT off |
-| Live authoring | Map, lighting, material, ship and parade workspaces; see guides |
-| Diagnostics | Separate full-logging executable; normal executable logging compiled out |
+| Feature | DirectX 12 | Native Vulkan |
+| --- | --- | --- |
+| Raster rendering and supported mission lighting | Default Windows renderer | Experimental |
+| Ray-traced lighting | Compatible DXR GPU and driver | Compatible Vulkan ray-tracing GPU and driver |
+| AMD FSR reconstruction | Available on supported adapters | Available on supported adapters |
+| NVIDIA DLSS Super Resolution, DLAA and Ray Reconstruction | Supported RTX GPU, driver and applicable mode | Experimental on supported RTX GPU, driver and applicable mode |
+| Intel XeSS Super Resolution | Available on supported adapters | Experimental on supported adapters |
+| Frame generation | AMD FSR on supported configurations | AMD FSR on supported configurations |
 
-Native presentation uses modern GPU resources while retaining substantial original HW1 simulation and draw-call vocabulary. Do not describe the whole engine as a new fully multithreaded simulation. The frame worker ownership document describes the specific parallel work.
+The current presentation paths expose AMD FSR for frame generation. NVIDIA DLSS and Intel XeSS upscaling are separate from their vendors’ frame-generation features.
 
-See [README](../README.md), [user guide](../docs/USER_GUIDE.md), [editing](../docs/EDITING_GUIDE.md), [frame worker ownership](../docs/frame-worker-ownership.md), and [limitations](../docs/LIMITATIONS.md). Original source notes may not describe this renderer.
+The in-game Video menu reports whether the requested feature activated. Support depends on the game’s renderer, driver and runtime as well as the GPU. Upscaling and frame generation are separate settings. Frame generation adds presented frames and leaves simulation timing unchanged.
+
+Start with DirectX 12 when diagnosing a graphics issue. Compare the same mission, save and camera view at the same display resolution. Capture the selected API, upscaling and frame-generation status, and ray-tracing settings with the report. [Known limitations](../docs/LIMITATIONS.md) · [Diagnostics](../docs/USER_GUIDE.md#report-a-problem)

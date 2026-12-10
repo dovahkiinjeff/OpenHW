@@ -1,5 +1,7 @@
 # Renderer modernization, 20 October 2026
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 This pass adds pooled D3D12 allocation, persistent remastered ship raster geometry, and hardware sampler feedback for the inactive material cache. It preserves the previously deployed memory fixes, authored maps, texture resolution, lighting, clouds, geometry detail, and player settings.
 
 ## Allocation and geometry

@@ -1,5 +1,7 @@
 # Community report corrections - OpenHW 1.1
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 These changes are included in OpenHW 1.1. Player verification of full mission and battle behavior remains important.
 
 - **Capture delivery:** restored the coherent Classic salvage entry route and outer arrival envelope. The 1.0.7 close holding point combined a Remastered interior waypoint with Classic approach directions and could prevent a towed frigate from reaching the port-reservation stage. This concerns delivery into the mothership, rather than initial capture success.

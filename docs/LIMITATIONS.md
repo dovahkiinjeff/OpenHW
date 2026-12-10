@@ -1,28 +1,22 @@
-# OpenHW 1.0 — limitations and reports
+# Known limitations
 
-## Recommended rendering path
+## Rendering and performance
 
-AMD FSR upscaling and AMD FSR frame generation are fully working and recommended for 1.0. DLSS has known visual issues and is not recommended. Intel upscaling is not recommended. NVIDIA and Intel frame generation are not implemented for this release. Vendor libraries and older source experiments do not change this supported-feature statement. Completing NVIDIA and Intel support is planned.
+- The public game targets Windows x64. DirectX 12 is the default. Native Vulkan is experimental, with compatibility and visual coverage still being verified across GPUs, drivers and missions.
+- Ray tracing requires compatible hardware and drivers. Upscaling, frame generation and Ray Reconstruction depend on the selected API and SDK runtime. Check the actual status in Video settings. [Graphics options](../documentation/GRAPHICS_FEATURE_STATUS.md)
+- GPU-memory headroom and frame time vary with the mission, output resolution, fleet size and graphics settings. Offscreen validation establishes specific rendering behavior. Whole-mission FPS and image quality require gameplay measurements.
 
-## Platform, performance and setup
+## Cataclysm
 
-Windows x64 is the supported release platform. Path tracing requires compatible DXR hardware. Performance varies with the mission, fleet size, graphics settings and hardware; no universal FPS or VRAM claim is made. Frame generation does not increase simulation rate.
+The released campaign port reaches **Mission 4**. Use your own Cataclysm or Homeworld: Emergence installation. Later missions, the Support Modules construction path, and full original allied and enemy NPC behavior remain in development. Some ships, effects and cutscenes still have visual or behavioral discrepancies. [Cataclysm release details](https://github.com/dovahkiinjeff/OpenHW/releases/tag/v1.4.5)
 
-A full run of the public 1.1.1 base installer measured 39.304 GB peak additional drive use on NTFS; the corrected installer candidate measured 37.913 GB. Older 200-250 GB advice describes a superseded pipeline. These observed peaks are not universal maximum requirements, and the measured installer is now published with 1.1.10. See the [full measurement report](INSTALLER_DISK_MEASUREMENT_2026_11_14.md).
+## Multiplayer and modding
 
-## Editing and compatibility
-
-- Restart after changing mod activation/order. Static simulation assets do not hot-reload.
-- Existing saves do not migrate modified weapon arrays; test weapon-count changes in fresh missions.
-- Ship editing does not implement arbitrary HOD geometry writing, a full animation suite, automatic new ship identities, or an OBJ-to-HOD compiler.
-- Event data viewing is read-only; presentation-event coverage is not a claim of complete Remastered simulation parity.
-- Multi-file project/mod publication is not one crash-atomic operation. Preserve backups and resolve incomplete saves before enabling a mod.
-- Historical reports of opening Sensors during a cutscene locking interaction and returning from parade preview into a mission causing trouble should be reported if reproduced; do not assume an earlier deferred fix was released. Avoid switching into Sensors during scripted camera sequences, and restart after editor use if a transition behaves incorrectly.
-- Cataclysm and multiplayer support are planned, not supported 1.0 modes. Multiplayer-named parade presets are storage only.
-- Legacy source comments, format notes and development documents are included as historical references. They may describe different renderers, paths and features. Start with [the current documentation index](../documentation/README.md).
+- Online multiplayer uses invite rooms. Players need matching game builds and gameplay data. See [online multiplayer](MULTIPLAYER_PREVIEW.md) for the limits on mods, reconnection and saves.
+- Live map and lighting authoring is available in builds with the editor enabled, in single-player and local play. Online battles disable live map editing.
+- Restart after changing the mod load order. Use a fresh mission to test changes to ship weapon counts or other data already serialized in an existing save.
+- The HOD editor supports the operations described in the [modding guide](MODDING.md). Keep a copy of multi-file mods and authored scenes before replacing them.
 
 ## Reporting
 
-Player reports are important to ongoing fixes. Include the mission/save context, precise reproduction steps, GPU/driver, resolution, PT on/off, upscaler and framegen settings, and a screenshot/video if useful. Run `OpenHW-Daignostics.exe` for diagnostics and share relevant output under `Development`, not your entire game folder. Review files for personal information. Do not upload retail archives, extracted models/textures, music, speech or movies.
-
-The immediate focus is fixing reported bugs and glitches, continuing performance improvements, and completing NVIDIA/Intel support. Planned Cataclysm and multiplayer work follows as the foundation improves; no date is promised.
+Include the mission or mode, the action that triggers the issue, your build, GPU and driver, and the actual graphics mode shown in Video settings. [Send a diagnostic report](USER_GUIDE.md#report-a-problem)

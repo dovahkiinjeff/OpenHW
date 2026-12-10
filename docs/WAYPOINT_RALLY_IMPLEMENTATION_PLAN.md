@@ -1,5 +1,7 @@
 # HW2 waypoint and production rally system — research and implementation plan
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Status: original research plan, 2026-11-16. Subsequently implemented on the owner's instruction; see [current behavior and validation](WAYPOINTS_AND_RALLY.md). The owner superseded the proposed contextual rally behavior below: both rally modes use a military parade around a virtual mothership origin.
 
 ## 1. Reference behavior

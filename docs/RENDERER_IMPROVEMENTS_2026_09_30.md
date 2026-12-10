@@ -1,5 +1,7 @@
 # Renderer improvement pass — 2026-09-30
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 The accepted current renderer is the baseline. This pass does not regenerate
 textures, restore the reverted metal experiments, or change authored missions.
 

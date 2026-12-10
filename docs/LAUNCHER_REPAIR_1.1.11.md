@@ -1,5 +1,7 @@
 # Launcher / Updater 1.1.11 — update controls and font handoff repair
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 The game remains OpenHW 1.1.16. This maintenance update replaces only Launcher and Updater; it does not require another game download for players already on 1.1.16.
 
 - Fixed the main-page update button's `unknown option "-text"` error. The custom Canvas button now updates its own label and callback instead of passing unsupported Button options to Tcl.

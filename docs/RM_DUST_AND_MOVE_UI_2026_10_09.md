@@ -1,5 +1,7 @@
 # RM dust, move UI and hyperspace presentation
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Shift+F11 now has a reachable **RM DUST** tab. It replaces the retired dust
 inspector with per-mission controls for the actual imported sprite effect:
 opacity, brightness, emitter size, normalized effect age, and RGB tint

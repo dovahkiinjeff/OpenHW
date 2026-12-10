@@ -1,5 +1,7 @@
 # Local skirmish and multiplayer menus — patch 1.0.2
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Local test build; not published to GitHub.
 
 The 27 October crash dump resolves to `dbgFatalf -> fileSizeGet ->

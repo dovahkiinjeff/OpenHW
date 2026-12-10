@@ -1,55 +1,26 @@
-> **Current 1.1.15 baseline:** new and earlier installations use the complete GitHub installer. Choose Update now in Launcher or select your existing folder in the full installer. Saves/settings/mods are preserved. Older fresh-folder-only and prerequisite-patch guidance below is superseded. [Release notes](RELEASE_NOTES_1.1.15.md).
+# Play OpenHW
 
-> **Current 1.1.14 update:** choose Update now in Launcher for native reflections and integrated HOD modding. See [release notes](RELEASE_NOTES_1.1.14.md).
+## Install or update
 
-# OpenHW 1.1 installation and diagnostics
+**New installation.** Download the complete Windows x64 installer from the [official download page](https://openhw.tech/#/download). Put it in a new, writable OpenHW folder separate from your retail games. Run setup and select your installed Homeworld Remastered Collection, including the Homeworld 1 Classic data. The installer imports the files it needs and installs Launcher beside the game. Allow space for the installed game and temporary conversion files. Setup logs are under Development/Logs.
 
-OpenHW 1.1 requires a **new installation in a separate folder**. Put OpenHW-Setup.exe in that folder, run it, and choose your owned Homeworld Remastered Collection directory. Setup builds the assets locally and installs beside itself. Do not run the 1.0 patch chain on 1.1. Keep your old installation until you have tested the new one; it is not overwritten. Launcher.exe and Updater.exe are included.
+**Existing installation.** Open Launcher and choose **Update Now** when offered. If the installation is too old for the normal update path, follow the recovery directions linked by Launcher or the official download page. [Updater and recovery](UPDATER.md)
 
-The launcher and updater prefer openhw.tech and use GitHub as a fallback. An old updater updates itself through GitHub and then directs you to the fresh 1.1 installer. It does not convert an existing 1.0 folder in place.
+Choose **Play OpenHW** for ordinary play or **Launch with diagnostics** when investigating a problem. OpenHW stores saves, settings, mods, exports and application logs in the installation folder.
 
-## Send a diagnostic report
+## Play Cataclysm
 
-Choose **Diagnostics** from the game's main menu, or **Ship Systems > Report an Issue** in the launcher. Enter the alias you use in the Homeworld or modding community. In the comment field, describe the mission, problem, graphics settings and steps that trigger it. Select the relevant logs (newest first) and optionally choose the saved game that reproduces it. Review that list, then press **Upload Report**.
+Choose **Select Cata Data Path** on the Launcher home screen and select your owned Cataclysm or Homeworld: Emergence directory containing cataclysm.big. Launch OpenHW and select the Cataclysm campaign. The **HW1** and **HWC** Launcher themes change the look of Launcher. [Campaign progress and limitations](LIMITATIONS.md#cataclysm)
 
-Only your selected logs, optional save, alias and comment are sent to the OpenHW team's private server storage. Logs may include local paths or machine details. Nothing is uploaded automatically, and no game assets or passwords/settings files are added. Keep the returned report ID and share it with your bug report. A local archive and receipt remain in Development/Reports. If you need more detailed logs, reproduce the issue with OpenHW-Daignostics.exe, then submit the resulting logs. Limits: 64 MB upload, 256 MB uncompressed; select fewer logs or omit a large save if necessary.
+## Graphics and display
 
-See [1.1 release notes](RELEASE_NOTES_1.1.md) and [dedicated multiplayer controls and limits](MULTIPLAYER_PREVIEW.md).
+Choose **DirectX 12** or **Vulkan** under **Graphics API** in Launcher. DirectX 12 is the default and Vulkan is experimental. The selection applies on the next game launch. In-game Video settings control reconstruction, frame generation, lighting and effects. [Graphics support](../documentation/GRAPHICS_FEATURE_STATUS.md)
 
-## Existing controls and features
+Windowed and borderless modes follow Windows desktop refresh. The in-game refresh setting applies to supported exclusive fullscreen modes. Check the active timing after applying changes. Use **Gameplay > Show FPS** to show the counter.
 
-# Settings and gameplay reference
+## Play with others
 
-## Installation and disk space
-
-Download `OpenHW-Setup.exe` into the **writable final game folder** and run it there. Select your own installed Homeworld Remastered Collection (Collection root, HomeworldRM, or its Data folder). Setup also needs the Collection's Homeworld 1 Classic data and required English archives. It installs beside the installer and does not change the original Collection. No separate Classic executable selection or manual music/voice copying is required.
-
-The public 1.1.1 base installer measured 39.304 GB peak additional drive use in a complete NTFS install. The corrected installer candidate measured 37.913 GB, with a 32.597 GB main archive plus loose runtime/support files. No textures were resized or recompressed. These are measured cases, not universal maximum requirements; the identical measured installer is published with 1.1.10. See the [full measurement report](INSTALLER_DISK_MEASUREMENT_2026_11_14.md) and [installation disk budget](../BUILD_INSTALLER.md#installation-disk-budget).
-
-Allow setup to finish extraction, asset conversion and validation. Its logs live in `Development/Logs`. After success, setup removes `Development/SetupSources` and `Development/SetupWork`; if cleanup fails it reports retained files. Failed imports retain working data for recovery. Do not delete working data during installation. Setup does not launch the game.
-
-A fresh 1.1 installation includes all prior fixes and both utilities; it does not require the old patch chain. Use the launcher for settings, mods, updates and play, or start `OpenHW.exe` for normal play. `OpenHW-Daignostics.exe` is the full-logging variant (filename spelling intentional). Application-owned diagnostic output is below `Development`. Save games, settings, mods and exports also stay in the game folder; no application-owned AppData install is required. Windows and driver caches are external system behavior.
-
-Borderless/windowed mode follows the refresh rate selected in Windows Advanced display settings. The OpenHW refresh selection is saved for exclusive fullscreen and takes effect after applying settings and restarting. The active desktop timing is shown separately and no longer overwrites the saved exclusive request. Unsupported exclusive modes can fall back; check the active timing rather than assuming a requested rate was accepted.
-
-First boot detects resolution and refresh rate rather than imposing the author's monitor mode. Other options use the authored release defaults. Change video/gameplay options to suit your system. Keep backups of `SavedGames`, `Homeworld.cfg`, `RTXExports`, `RTXLighting`, `Modding`, `mods` and parade presets before installing updates. Never overwrite the only copy of your authoring work.
-
-## Recommended graphics settings
-
-| Feature | Recommended status |
-| --- | --- |
-| AMD FSR upscaling | Fully working; recommended |
-| AMD FSR frame generation | Fully working; recommended |
-| NVIDIA DLSS upscaling | Known visual issues; not recommended |
-| Intel upscaling | Not recommended |
-| NVIDIA frame generation | Not implemented for this release |
-| Intel frame generation | Not implemented for this release |
-
-**Stick to AMD technology for 1.0**, including on supported non-AMD GPUs. Select FSR explicitly rather than assuming an automatic vendor selection is the recommended path. Upscaling and frame generation are separate options. Generated frames improve presentation smoothness; they do not increase simulation update speed or replace a healthy underlying frame rate.
-
-Path tracing is optional and requires compatible hardware. Non-path-traced mode uses the mission's authored lighting and shadows. The global **Non-PT Glow Brightness** control defaults to **29%** and affects hangar/engine mesh emission only in that mode. Find lighting through Shift+F12 or the Shift+F11 editor's Lighting button. Adjusting this value does not change the path-traced glow setting.
-
-Brightness/gamma and post-processing controls are available alongside display and image-quality settings. Internal high-dynamic-range lighting is not the same thing as enabling HDR on a Windows display. UI scale is adjustable. Use Gameplay > Show FPS for the yellow, black-outlined counter at the upper right.
+Use **Multiplayer** for local skirmish and online rooms. For online play, use a matching game build and gameplay data, then create a room or enter the host’s invite code. [Online multiplayer guide](MULTIPLAYER_PREVIEW.md)
 
 ## Fleet and formation controls
 
@@ -59,7 +30,7 @@ Select ships of **one type in a formation** to display Formation Spread. It chan
 
 Gameplay options include camera sensitivity, cursor scale, unlimited strike-craft fuel, orders while paused, ship weapon recoil, resource multiplier, ranks, mission-start launch behavior, FPS display, Mission Resource Scaling and Unlimited RUs. Mission Resource Scaling at 0% preserves vanilla adaptive population; 100% restores all authored starting resources. Intermediate values restore that fraction of the resources vanilla scaling would remove. This affects fresh mission generation; it does not replace resources already stored in a save. Resource Multiplier separately changes the RUs earned from harvesting. Larger populations, higher yields and the optional Starting Resource Fleet can each make a campaign easier.
 
-The development community-fix preview adds a Backspace display cycle: full HUD, compact Build/Research/Launch controls, then hidden HUD. Tutorial and cinematic controls retain their own visibility rules. In Sensors, F focuses the selected ships and returns to the normal view; closing a manager opened in Sensors preserves the Sensors view.
+Backspace cycles through the full HUD, compact Build/Research/Launch controls and hidden HUD. Tutorial and cinematic controls retain their own visibility rules. In Sensors, F focuses the selected ships and returns to the normal view; closing a manager opened in Sensors preserves the Sensors view.
 
 Audio > Voice includes Battle Chatter Frequency, from 0% to 100%, alongside the separate Voice Chatter enable switch. The frequency changes how often eligible chatter is considered; speech priority and available voice channels still govern playback.
 
@@ -67,7 +38,7 @@ Fleet Identity offers hull base/stripe color, engine-emission override and playe
 
 ## Ship control
 
-This is primarily a fun feature and a foundation for future unusual game modes. Select one eligible player ship and click **COMMAND** or **PILOT**. Eligibility and available cockpit controls depend on ship class. Normal fleet command resumes on Esc.
+Select one eligible player ship and click **COMMAND** or **PILOT**. Eligibility and available cockpit controls depend on ship class. Normal fleet command resumes on Esc.
 
 ### EVE Online-style command controls
 
@@ -113,16 +84,14 @@ In cockpit mode the mouse steers, A/D roll, W accelerates, S brakes/reverses, ri
 
 Shift+F11 opens map/cloud authoring; Shift+F12 opens lighting. The main-menu Modding section contains ship editing, Mod Manager and military parade authoring. See [Editing Guide](EDITING_GUIDE.md) and [Modding Guide](MODDING.md). Ship-layout changes may require a fresh mission, not an existing save. Restart after changing active mods or priority.
 
-## Reporting and upcoming work
-
-Completing NVIDIA DLSS and Intel support and addressing player-reported bugs/glitches are immediate priorities. Until then use AMD FSR for 1.0. Include the mission, reproducible steps, GPU/driver, all reconstruction/frame-generation settings, screenshots/video and relevant diagnostic output. Do not share retail game assets. [Known limitations](LIMITATIONS.md) distinguishes supported behavior from unfinished integrations.
-
-## Launcher, menus and individual paint
-
-See [Launcher](LAUNCHER.md), [live fleet preview and ship colours](FRONTEND.md), and the [16-image feature tour](FEATURE_TOUR_1.0.7.md).
-
 ## Named HOD mods
 
 Use **Create Mod** in Mod Manager, or **Save to mod** in the integrated HOD editor. The mod lives under `mods/<name>/`. Enabled mods override matching game-data paths; later enabled entries have priority. Restart the game after changing a mod. Personal parade settings stay outside mods.
 
 Open a game model, use **Quick Add subsystem** (or copy/paste) to mount a turret, position it, and choose **Save to mod**. The editor generates the ship definition, runtime material maps, weapon slots and hardpoints, and preserves the turret’s weapon-fire/event references. **Ship file**, **Events file**, and **Weapon file** open the associated mod files inside the editor. Events are presented as JSON and saved back to their binary game format.
+
+## Report a problem
+
+1. Launch with diagnostics, reproduce the problem, and note the mission, exact actions and time. For a rendering issue, include the graphics API, resolution, GPU and driver, ray tracing, upscaling and frame-generation settings.
+2. Open **Diagnostics** in the main menu or **Ship Systems > Report an Issue** in Launcher. Select or create a private diagnostics folder, enter your community alias and a comment, then choose **Save name + comment**. Choose **Upload all new logs** to submit logs and crash dumps the server has yet to receive. Review Development/Logs before uploading since logs can include local paths.
+3. File a [GitHub issue](https://github.com/dovahkiinjeff/OpenHW/issues/new/choose) with the reproduction details and your diagnostics folder alias. Keep retail archives, personal configuration and upload credentials private.

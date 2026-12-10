@@ -1,5 +1,7 @@
 # God rays: renderer and quality controls
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 The 1.0.5 renderer replaces repeated shaft integration inside cloud shading and full-resolution scene composition with one bounded, reduced-resolution shaft pass, followed by depth-aware joint bilateral upsampling (JBU). It is an altered Direct3D 12/HLSL adaptation of [three-good-godrays](https://github.com/Ameobea/three-good-godrays/tree/70ad1c41c78796637064b3bb9246be08e81ee777). Both game executable builds pass, the actual D3D12 pass/helper validation passes, and the six existing cloud/frame-generation regressions pass. Automated checks ran offscreen; individual scene appearance needs player feedback, and no new whole-game performance result is claimed for the god-ray replacement.
 
 The actual D3D12 helper passed 24 repeated draws across three flight slots, all four quality levels and odd output sizes. Neighboring cloud/grid descriptor sentinels remain intact, repeated output is bit-identical, and the debug layer reports no errors. Independent D3D11 raster execution of the same VS/PS bytecode differs by at most `2.38419e-7` illumination. The UI/config harness verifies default/clamping, preset cycling, save/load, cancel, and independence from other effects.

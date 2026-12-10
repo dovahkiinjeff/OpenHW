@@ -1,6 +1,6 @@
 # Third-Party and Content Notices
 
-Homeworld RTX combines an original Homeworld/HomeworldSDL source baseline with
+OpenHW combines an original Homeworld/HomeworldSDL source baseline with
 new project code and dynamically distributed runtime libraries. Every component
 retains its own license; this notice is a guide, not a replacement for those terms.
 

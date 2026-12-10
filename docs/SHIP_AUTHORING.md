@@ -1,5 +1,3 @@
 # OpenHW ship authoring
 
-The first-stage guide formerly at this path is superseded. Read the current [OpenHW 1.0 Modding Guide](MODDING.md) for the implemented editor, functional subsystem publication and Mod Manager.
-
-For technical syntax see [runtime ship definitions](OPENHW_SHIP_DEFINITIONS.md). These distinguish current formats from historical compatibility formats and describe remaining limitations.
+Start with the [modding guide](MODDING.md) for the integrated HOD editor, attaching subsystems, publishing a named mod, and managing load order. See [runtime ship definitions](OPENHW_SHIP_DEFINITIONS.md) and [native ship materials](NATIVE_MATERIAL_CONTROLS.md) for the files and fields the engine reads.

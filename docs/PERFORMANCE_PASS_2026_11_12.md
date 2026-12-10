@@ -1,5 +1,7 @@
 # Community GTX 1080 Ti follow-up, November 12, 2026
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Inputs: renderer-20261112-164233-15780.log and renderer-20261029-195444-11008.log supplied by a community player. They identify a GTX 1080 Ti with approximately 11 GiB VRAM and run at 1920x1080. They cover different maps/settings and cannot establish a release-to-release speedup.
 
 The newer capture has 179 telemetry windows with active cloud volumes. Median recorded GPU time is 12.837 ms; the 95th percentile of these window averages is 20.378 ms. Median raster, DXR and cloud-screen times are 0.521, 4.595 and 2.315 ms. FSR-active windows include a median 5.821 ms reconstruction/composition interval. Timings do not include every SDK presentation workload. VSync is enabled, and many owning-frame windows remain near 16.6 ms. These values are window averages, not individual-frame percentile measurements.

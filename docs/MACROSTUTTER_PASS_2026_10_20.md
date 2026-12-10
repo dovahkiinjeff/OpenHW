@@ -1,5 +1,7 @@
 # Macrostutter pass, 20 October 2026
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 This update targets repeated CPU work and cache churn without changing rendering quality, ship LOD selection, authored missions, textures, clouds, lighting, or player settings.
 
 ## Evidence and scope

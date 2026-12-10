@@ -1,8 +1,8 @@
 > **Editor policy:** map, lighting and texture editors are enabled in single-player and local multiplayer (Shift+F11/F12), and blocked online. The integrated HOD editor and personal parade editor are available through Modding.
 
-# OpenHW 1.0 authoring guide
+# OpenHW environment authoring
 
-This is the current map/environment guide. Original engine notes and older development reports are retained in the source, but are not current instructions. Start with [the documentation index](../documentation/README.md) when references disagree.
+Use these steps for in-game map, cloud, lighting and material editing. See the [documentation index](../documentation/README.md) for ship authoring and format references.
 
 ## Workflow
 
@@ -14,7 +14,7 @@ This is the current map/environment guide. Original engine notes and older devel
 
 Retail archives are not rewritten. In the portable release, user map exports are below `RTXExports/Maps`; lighting overrides are in local `RTXLighting`, with exported copies below `RTXExports/Missions`. Global visual exports are below `RTXExports/Global`. Cloud presets use `RTXExports/CloudPresets`. Development loose-data builds may use `Dev/RTXExports` instead. All these locations are within the game directory, not Documents/AppData.
 
-The shipped fallback files are physical `Data/Missions/MissionNN.rtxmap` and `.rtxlight` documents. User overrides can take precedence. The installer verifies the physical files: a copy present only inside an archive is insufficient for these loaders. All 16 map overlays and 15 available authored lighting overrides are included in 1.0; no separate Mission 15 lighting override was invented.
+The shipped fallback files are physical `Data/Missions/MissionNN.rtxmap` and `.rtxlight` documents. User overrides can take precedence. The installer verifies the physical files: a copy present only inside an archive is insufficient for these loaders. Released authoring files depend on the campaign and mission. The Homeworld mission lighting skies and associated data are checked by the [campaign release audit](RELEASING.md#verify-files-at-the-games-load-paths).
 
 ## Map workspace — Shift+F11
 

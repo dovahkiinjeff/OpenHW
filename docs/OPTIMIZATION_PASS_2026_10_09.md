@@ -1,5 +1,7 @@
 # GPU work reuse: first optimization batch
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Historical captures in `Documents/My Games/Homeworld Modern/Logs/Benchmarks`
 show native Mission 1 simulation averaging ~0.04 ms, raster ~0.42 ms,
 cloud marching ~6.2 ms, and final composition ~9.6 ms. The captures include

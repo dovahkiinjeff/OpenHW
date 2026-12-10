@@ -1,5 +1,7 @@
 # Update path recovery maintenance — OpenHW 1.1.11
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 The game version remains **1.1.11**. Launcher and Updater utility revision **1.1.5** corrects upgrade checks and installation guidance; multiplayer game files are unchanged.
 
 - Every published 1.1 / 1.1.1-or-newer starting version has a patch route to 1.1.11.

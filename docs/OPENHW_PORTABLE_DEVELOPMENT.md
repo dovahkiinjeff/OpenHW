@@ -1,5 +1,5 @@
-# Portable OpenHW documentation
+# Portable OpenHW layout
 
-The private-development packaging instructions previously at this path are superseded for 1.0. Read [installation and local file layout](USER_GUIDE.md), [mod load order](MODDING.md), and [installer/source construction](../BUILD_INSTALLER.md).
+The public version keeps application-owned files inside its installation folder. Start with [installation and local paths](USER_GUIDE.md) for an installed copy, [Windows source builds](../Windows/BUILD_MODERN.md) for development, and [installer assembly](../BUILD_INSTALLER.md) for packaging.
 
-The public installer removes successful conversion work and keeps application-owned logs/caches below Development. Do not follow historical retention or AppData instructions for this release.
+For the earlier loose-file development layout, see the [historical layout notes](WIP_LOOSE_LAYOUT.md).

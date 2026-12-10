@@ -1,5 +1,7 @@
 # OpenHW loose-data WIP layout
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 `F:\OpenHWWIP` is a separate private development install. It reads unpacked
 resources directly from `Data` and does not mount or contain an OBIG archive.
 The `openhw.loose` marker selects this startup mode; remove the marker only

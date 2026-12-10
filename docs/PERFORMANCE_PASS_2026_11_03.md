@@ -1,5 +1,7 @@
 # Rendering cost reduction, November 3, 2026
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 This is a local performance test build based on 1.0.4.5. It is not a published
 patch or a claim of doubled gameplay FPS. No resolution, LOD thresholds, cloud
 samples, material quality, simulation behavior or authored mission settings were

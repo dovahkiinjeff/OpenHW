@@ -1,6 +1,8 @@
 # Launcher and community fixes - OpenHW 1.0.7
 
-Released in OpenHW 1.0.7. See [the illustrated feature tour](FEATURE_TOUR_1.0.7.md) and [release notes](../RELEASE_NOTES_1.0.7.md).
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
+Released in OpenHW 1.0.7. See [the illustrated feature tour](FEATURE_TOUR_1.0.7.md) and [release notes](archive/release-notes/RELEASE_NOTES_1.0.7.md).
 
 ## Interface and input
 

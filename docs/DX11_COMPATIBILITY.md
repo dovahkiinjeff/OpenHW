@@ -1,5 +1,7 @@
 # DX11 compatibility renderer
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Launch `HomeworldModern.exe /dx11` (or use `OpenHW - DX11.lnk`). The ordinary
 shortcut still uses the existing optimized DX12/RTX renderer. Hardware DX12
 device initialization failure also falls back to DX11. Windows 10/11 and a

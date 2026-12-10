@@ -1,5 +1,7 @@
 # Full installer disk measurements - 2026-11-14
 
+> Historical reference. See the [current documentation](../documentation/README.md) for setup and supported features.
+
 Two complete, clean installations ran sequentially on a fixed NTFS N: volume. Both used the same owned Steam Homeworld Remastered Collection as a read-only source. The baseline was the exact public **1.1.1 base installer**, not the older retired broad-extraction installer. The corrected candidate replaced only three embedded converter modules; every other payload file and both game executables were unchanged.
 
 | Measurement | Public 1.1.1 baseline | Corrected candidate |

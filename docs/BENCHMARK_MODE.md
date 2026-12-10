@@ -1,6 +1,12 @@
 # Controlled performance captures
 
-Launch `HomeworldModern.exe -benchmark` (the **Homeworld Modern - Benchmark** shortcut does this).
+From the OpenHW installation folder, run the diagnostics build with the benchmark switch.
+
+```powershell
+.\OpenHW-Daignostics.exe -benchmark
+```
+
+The equivalent developer command is HomeworldModern.exe -benchmark in a build with diagnostics enabled.
 This is opt-in and does not change graphics settings, saves, missions, or simulation behavior.
 Routine console/renderer output is suppressed; crash dumps remain enabled. The old optimization
 telemetry marker and shaft-image captures are ignored in this mode. Timing uses existing GPU
@@ -11,8 +17,7 @@ queries, read after the normal flight-slot fence; there are no added GPU waits o
 3. Press **Ctrl+Shift+F6** once. This chord is consumed, not passed to formation controls.
 4. Do not move the camera, change settings, alt-tab, or give orders for **35 seconds**:
    five seconds of warmup, then thirty seconds of capture. The window title shows the stage.
-5. A CSV summary is written to `Documents/My Games/Homeworld Modern/Logs/Benchmarks`.
-   A redirected `HW_CRASH_DIR` puts `Benchmarks` inside that directory instead.
+5. Find the CSV in Development/Logs/Benchmarks in the installed game. Developer builds use the diagnostics log folder with a Benchmarks subfolder.
 6. Reload the save before repeating. Capture three repeats per configuration. Change just
    one graphics option between configurations (for example FSR Quality vs native).
 

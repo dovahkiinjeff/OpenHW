@@ -1,27 +1,28 @@
-# OpenHW 1.0 documentation index
+# OpenHW documentation
 
-**Important for modders: original Homeworld source-code notes are included and have not been updated to OpenHW.** Historical format descriptions, comments, old build instructions and development reports may be useful for understanding the original engine, but can be misleading about current paths, rendering, supported features and mod formats. Do not follow them as 1.0 instructions without checking the current implementation.
+## Play
 
-## Current entry points
+- [Installation, controls and diagnostics](../docs/USER_GUIDE.md)
+- [Launcher and Cataclysm data setup](../docs/LAUNCHER.md)
+- [Updates and recovery](../docs/UPDATER.md)
+- [Graphics settings and API support](GRAPHICS_FEATURE_STATUS.md)
+- [Known limitations and campaign status](../docs/LIMITATIONS.md)
+- [Online multiplayer](../docs/MULTIPLAYER_PREVIEW.md) · [Skirmish AI](../docs/SKIRMISH_AI.md)
 
-- [Project and complete feature overview](../README.md)
-- [Installation, settings, fleet/formation controls and ship piloting](../docs/USER_GUIDE.md)
-- [Map, cloud, rope, dust, lighting and material authoring](../docs/EDITING_GUIDE.md)
-- [Ship editing, subsystem publication and Mod Manager](../docs/MODDING.md)
-- [Military parade editing](../docs/MILITARY_PARADE_EDITOR.md)
-- [Current graphics support](GRAPHICS_FEATURE_STATUS.md)
-- [Future work](MODERN_RENDERER_ROADMAP.md)
-- [Limitations and issue reporting](../docs/LIMITATIONS.md)
-- [Build the complete game and installer](../BUILD_INSTALLER.md)
+## Create and mod
 
-## Technical references
+- [Map, cloud, lighting and texture editing](../docs/EDITING_GUIDE.md)
+- [HOD ship editing, mods and Weapon Sandbox](../docs/MODDING.md)
+- [Military parade layouts](../docs/MILITARY_PARADE_EDITOR.md)
+- [Ship definitions](../docs/OPENHW_SHIP_DEFINITIONS.md) · [Native materials and system effects](../docs/OPENHW_RM_SYSTEM.md) · [Authoring formats](../docs/OPENHW_FORMAT_POLICY.md)
 
-The current runtime ship-definition guide is [OPENHW_SHIP_DEFINITIONS.md](../docs/OPENHW_SHIP_DEFINITIONS.md); it explicitly distinguishes current and compatibility formats. [OPENHW_RM_SYSTEM.md](../docs/OPENHW_RM_SYSTEM.md) and [OPENHW_FORMAT_POLICY.md](../docs/OPENHW_FORMAT_POLICY.md) describe integration details. Read their scope/limitations alongside the release guides; a supported source-code structure does not imply a completed user-facing feature.
+## Build and maintain
 
-## Historical and original-source references
+- [Windows source build](../Windows/BUILD_MODERN.md) · [Build the installer](../BUILD_INSTALLER.md)
+- [Renderer architecture and validation](MODERN_RENDERER_ROADMAP.md) · [Benchmark captures](../docs/BENCHMARK_MODE.md)
+- [Contributing](../CONTRIBUTING.md) · [Publication workflow](../docs/RELEASING.md) · [Server development](../server/README.md)
+- [Third-party notices](../THIRD_PARTY_NOTICES.md) · [Contributor inventory](../docs/CONTRIBUTORS.md)
 
-`File Formats/` contains the original BIG, GEO, LiF, MAD and MEX notes. They describe historical Homeworld data, not the complete OpenHW OBIG, Remastered HOD/material or integrated ship/subsystem pipelines. Their original body text is preserved and marked as reference material.
+## Archive
 
-[ORIGINAL_SOURCE_BASELINE.md](ORIGINAL_SOURCE_BASELINE.md) records original source provenance, not a current build recipe. Other historical development reports in `docs/`, old release notes, and comments in inherited source remain included. They may contain retired paths, incomplete-stage plans and obsolete recommendations. Original ownership/license text is not rebranded or rewritten.
-
-When documents disagree, begin with the current release guides above, then confirm the exact behavior in current source and tests. Report contradictions instead of guessing that an old instruction is still correct.
+[Release and development archive](../docs/archive/README.md) indexes old setup notes, feature tours and dated implementation reports. The original Homeworld file-format notes in [File Formats](File%20Formats/) and the [original source baseline](ORIGINAL_SOURCE_BASELINE.md) describe the inherited engine and its retail formats. Use the authoring documentation above for OpenHW formats and tools.

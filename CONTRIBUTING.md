@@ -1,6 +1,6 @@
 # Contributing
 
-Homeworld RTX welcomes focused, testable improvements that preserve the classic
+OpenHW welcomes focused, testable improvements that preserve the classic
 simulation while advancing the Windows renderer and authoring tools.
 
 ## Before opening a change
@@ -28,7 +28,7 @@ driver, Windows version, and data edition in the pull request.
 
 - Follow the repository `.clang-format` where it applies.
 - Keep C and C++ changes scoped and preserve legacy behavior intentionally.
-- HLSL changes must compile as Shader Model 6.3 and include a fallback policy.
+- Compile HLSL changes for the affected DirectX shader variants and Vulkan SPIR-V targets. Run the relevant offscreen checks and describe compatibility limits.
 - Update `documentation/GRAPHICS_FEATURE_STATUS.md` when implementation status changes.
 - Update user/editor documentation for every visible control, range, shortcut,
   file format, or compatibility boundary.

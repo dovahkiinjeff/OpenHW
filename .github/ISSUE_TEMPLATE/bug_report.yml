@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible Homeworld RTX beta problem
+description: Report a reproducible OpenHW problem
 title: "[Bug]: "
 labels: [bug]
 body:
@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: Release or commit
-      placeholder: v0.91.3-beta.1
+      placeholder: The installed version shown in Launcher
     validations:
       required: true
   - type: input
@@ -23,7 +23,7 @@ body:
     id: data
     attributes:
       label: Homeworld data edition and language
-      placeholder: Remastered Collection Homeworld1Classic, English
+      placeholder: Homeworld Remastered Collection or Cataclysm/Emergence, language
     validations:
       required: true
   - type: textarea
@@ -37,7 +37,7 @@ body:
     id: settings
     attributes:
       label: Graphics and editor settings
-      description: Include resolution, AA/DLSS, path samples/bounces, shadows, and post effects.
+      description: Include DirectX 12 or Vulkan, resolution, ray tracing, upscaler, and the actual frame-generation status shown in the game.
   - type: textarea
     id: expected
     attributes:
@@ -54,4 +54,4 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Attach only project-generated logs/diagnostics; remove personal paths if desired.
+      description: Share the private diagnostics folder alias or attach relevant project logs with personal paths removed. Keep upload credentials and retail files private.
